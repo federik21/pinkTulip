@@ -5,6 +5,12 @@ const hiddenCard = (index: number): Card => ({ id:`hidden-${index}`, name:'Hidde
 
 export function publicState(game: GameState, viewer: PlayerId | null, history: ActionHistory): GameState {
  const copy=structuredClone(game);
+ if(game.sandbox) {
+  // One client controls all four dummy mages, so nothing is private.
+  copy.history=history.status(game,viewer);copy.eventDeck=[];copy.questDeck=[];
+  if(copy.pendingDecision)delete copy.pendingDecision.resume;
+  return copy;
+ }
  // Replace any stale metadata with this viewer's flags/labels, never snapshots.
  copy.history=history.status(game,viewer);
  // Never expose future draws, even to the owning player.

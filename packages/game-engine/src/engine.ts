@@ -4,6 +4,9 @@ import { createEvents, createLibrary, createPowerfulDeck, createQuests, getDarkS
 export class GameRuleError extends Error {}
 export const PHYSICAL_TOKENS_PER_ROUND = 2;
 export const ACTIONS_PER_TURN = 2;
+// Sandbox games have no turn limit. A large finite number, since JSON turns Infinity into null.
+export const SANDBOX_ACTION_LIMIT = 9999;
+export const turnActionLimit = (s:Pick<GameState,'sandbox'>) => s.sandbox ? SANDBOX_ACTION_LIMIT : ACTIONS_PER_TURN;
 export const MIN_MAGES = 2;
 export const MAX_MAGES = 4;
 export const STARTING_SCHOOL_CARDS = 6;
@@ -456,6 +459,136 @@ export function createGame(playerCount=2): GameState {
   evocations:[], evocationActivation:null, feedbackEvents:[],
   currentPlayerId:null, activation:null, winner:null, log:['Room created. Join the room and mark yourself ready; the game begins with a school and mage draft.'], usedEvent:null, blackRoseResolved:false, eventBoard:Array.from({length:EVENT_BOARD_SIZE},()=>null),
  };
+}
+
+const SANDBOX_SCHOOLS=['agony','technomancy','alchemy','hex'] as const;
+const SANDBOX_START_COLORS:RoomColor[]=['crimson','azure','amber','emerald'];
+const SANDBOX_TOKENS=99;
+/**
+ * Sandbox: Action phase only, four dummy mages named after their colors, one
+ * client controlling whichever mage is active, no turn limit and no phase changes.
+ */
+export function createSandboxGame():GameState {
+ const s=createGame(4);
+ s.sandbox=true;s.phase='ACTION';s.round=1;s.firstPlayerId='p1';s.hostId='p1';
+ for(const [index,p] of s.players.entries()) {
+  p.name=MAGE_COLOR_NAMES[p.id];p.connected=true;p.ready=true;p.actionTokens=SANDBOX_TOKENS;
+  // Starting cells forbid casting, so every mage begins in a different regular room.
+  const room=s.board.rooms.find(r=>!r.startingFor&&r.color===SANDBOX_START_COLORS[index])??s.board.rooms.find(r=>!r.startingFor&&r.tiles.some(h=>hexDistance(h,{q:0,r:0})>0))!;
+  p.wizard.position={...room.tiles[0]};
+  const deck=s.library.find(d=>d.id===SANDBOX_SCHOOLS[index])!;
+  p.startingSchoolId=deck.id;
+  p.personalDeck=deck.cards.splice(0,STARTING_SCHOOL_CARDS);p.hand=deck.cards.splice(0,5);
+ }
+ s.log=['Sandbox started: four dummy mages, unlimited actions. Switch mage, load any spell, add quests/events, and build or reactivate rooms.'];
+ startActivation(s,s.players[0]);
+ return s;
+}
+
+/** Every spell a sandbox mage can be handed, one entry per distinct card. */
+export function getSandboxSpellCatalog():Card[] {
+ const seen=new Set<string>();
+ return sandboxSpellPool().filter(card=>{const key=`${card.schoolId??''}|${card.name}`;if(seen.has(key))return false;seen.add(key);return true;})
+  .sort((a,b)=>a.name.localeCompare(b.name));
+}
+function sandboxSpellPool():Card[] {
+ return [...createLibrary().flatMap(deck=>deck.cards),...createPowerfulDeck(),...MAGE_DRAFT_POOL.flatMap(mage=>mageSpellCopies(mage.id))];
+}
+const isSandboxCard=(card:{id:string})=>card.id.startsWith('sandbox-');
+// Granted copies must never leak into a deck, a discard pile or the removed pile.
+function scrubSandboxCards(s:GameState) {
+ for(const deck of s.library)deck.discard=deck.discard.filter(c=>!isSandboxCard(c));
+ s.removedCards=s.removedCards.filter(c=>!isSandboxCard(c));
+ for(const p of s.players){p.discard=p.discard.filter(c=>!isSandboxCard(c));p.hand=p.hand.filter(c=>!isSandboxCard(c));}
+}
+
+function returnRoomCubes(s:GameState,room:Room) {
+ if(room.scored)return;
+ for(const p of s.players){const n=room.cubesByPlayer[p.id]??0;p.cubes.available+=n;p.cubes.onBoard-=n;}
+}
+
+function runSandboxAction(s:GameState,p:Player,action:Extract<GameAction,{type:`SANDBOX_${string}`}>) {
+ assert(s.sandbox,'Sandbox actions are only available in sandbox mode');
+ switch(action.type) {
+  case 'SANDBOX_SWITCH_MAGE':
+   s.evocationActivation=null;
+   startActivation(s,p);
+   break;
+  case 'SANDBOX_GIVE_SPELL': {
+   const template=sandboxSpellPool().find(c=>c.id===action.cardId);
+   assert(template,'Spell not found');
+   const slot=action.slot??'rapid';
+   assert(slot==='rapid'||slot==='slot1'||slot==='slot2'||slot==='slot3','Choose a spell slot');
+   const face:SpellSide=action.face==='DARK'?'DARK':'LIGHT';
+   assert(face==='LIGHT'||(!template!.lightOnly&&!!template!.darkSide),'This spell has no dark side');
+   const card:Card={...structuredClone(template!),id:`sandbox-${resolutionId(s)}`};
+   p.prepared[slot]={card,used:false,...(face==='DARK'?{side:face}:{})};
+   s.log.push(`Sandbox: ${p.name} receives ${face==='DARK'?'the dark side of ':''}${template!.name} in ${slot==='rapid'?'the rapid slot':slot.replace('slot','slot ')}.`);
+   break;
+  }
+  case 'SANDBOX_REMOVE_ACTIVE_SPELL': {
+   const active=[...s.readiedSpells!,...s.ongoingSpells!].find(a=>a.id===action.activeSpellId);
+   assert(active,'Active spell not found');
+   removeActiveSpell(s,active!);
+   s.log.push(`Sandbox: ${(active!.printed??active!.card).name} (${getPlayer(s,active!.playerId).name}) is removed from play.`);
+   break;
+  }
+  case 'SANDBOX_ADD_QUEST': {
+   const template=createQuests().find(q=>q.name===action.questName);
+   assert(template,'Quest not found');
+   const quest:Quest={...structuredClone(template!),id:`sandbox-quest-${resolutionId(s)}`,progress:0,completed:false,claimed:false};
+   if(!p.quest)p.quest=quest;else p.additionalQuests.push(quest);
+   s.log.push(`Sandbox: ${p.name} receives the quest “${quest.name}”.`);
+   break;
+  }
+  case 'SANDBOX_REMOVE_QUEST': {
+   const held=heldQuests(p),quest=held.find(q=>q.id===action.questId);
+   assert(quest,'Quest not found');
+   const remaining=held.filter(q=>q.id!==action.questId);
+   p.quest=remaining.shift()??null;p.additionalQuests=remaining;
+   s.log.push(`Sandbox: ${p.name} drops the quest “${quest!.name}”.`);
+   break;
+  }
+  case 'SANDBOX_ADD_EVENT': {
+   const template=createEvents().find(e=>e.id===action.eventId);
+   assert(template,'Event not found');
+   assert(!template!.effect||!hasActiveEvent(s,template!.effect),'That event is already on the board');
+   s.log.push(`Sandbox: ${template!.name} is added.`);
+   resolveDrawnEvent(s,template!);
+   break;
+  }
+  case 'SANDBOX_REMOVE_EVENT': {
+   const board=eventBoardOf(s),event=board[action.slot];
+   assert(Number.isInteger(action.slot)&&event,'No event in that slot');
+   board[action.slot]=null;s.eventDiscard.push(event!);
+   s.log.push(`Sandbox: ${event!.name} is removed from the board.`);
+   break;
+  }
+  case 'SANDBOX_SET_ROOM_BUILT': {
+   const room=getRoom(s,action.roomId);
+   assert(!room.startingFor,'Starting cells cannot be built or unbuilt');
+   assert(typeof action.built==='boolean','Choose build or unbuild');
+   returnRoomCubes(s,room);
+   room.specialUsed=false;
+   if(action.built) {
+    const placed=Object.values(room.cubesByPlayer).reduce((total,n)=>total+n,0);
+    if(placed<room.instabilityLimit&&!room.reconstructed)room.cubesByPlayer[BLACK_ROSE_ID]=(room.cubesByPlayer[BLACK_ROSE_ID]??0)+room.instabilityLimit-placed;
+    room.instability=room.instabilityLimit;room.reconstructed=true;room.scored=true;
+    s.log.push(`Sandbox: ${room.name} is built; its rebuilt effect is unlocked.`);
+   } else {
+    room.instability=0;room.reconstructed=false;room.scored=false;room.cubesByPlayer={};room.instabilityOrder=[];
+    s.log.push(`Sandbox: ${room.name} is unbuilt.`);
+   }
+   break;
+  }
+  case 'SANDBOX_REACTIVATE_ROOM': {
+   const room=getRoom(s,action.roomId);
+   assert(!room.startingFor,'Starting cells have no room effect');
+   room.specialUsed=false;
+   s.log.push(`Sandbox: ${room.name} can be activated again.`);
+   break;
+  }
+ }
 }
 
 export function getRoomMajorityWinners(room: Pick<Room,'cubesByPlayer'>): PlayerId[] {
@@ -2622,11 +2755,11 @@ function finishPhysicalEffects(s:GameState) {
 function requirePhysicalAction(s:GameState,p:Player) {
  const a=requireActivation(s,p.id);assert(a.exploring===0,'Finish exploring first');
  requireNoPendingPhysical(a);
- requireTurnAction(a);return a;
+ requireTurnAction(s,a);return a;
 }
 
-function requireTurnAction(a:Activation) {
- assert(a.actionsUsed<ACTIONS_PER_TURN,'Already used both turn actions');
+function requireTurnAction(s:GameState,a:Activation) {
+ assert(a.actionsUsed<turnActionLimit(s),'Already used both turn actions');
 }
 
 function validateExitDestination(s:GameState,p:Player,destination:Hex) {
@@ -2658,7 +2791,7 @@ export function mustLeaveCell(s:GameState,p:Player):boolean {
  const a=s.activation;
  if(s.phase!=='ACTION'||s.currentPlayerId!==p.id||a?.playerId!==p.id||!isInStartingRoom(s,p))return false;
  if(a.mustExitCell)return true;
- if(ACTIONS_PER_TURN-a.actionsUsed!==1)return false;
+ if(turnActionLimit(s)-a.actionsUsed!==1)return false;
  const destination=hasExitDestination(s,p);
  const discard=!a.discardedExit&&getDiscardMoveCards(p,a).length>0;
  return destination&&((p.actionTokens>0&&getMageMovement(p)>0)||discard);
@@ -2668,7 +2801,7 @@ export function canPlayerAct(s: GameState, p: Player): boolean {
  const a=s.activation?.playerId===p.id?s.activation:null;
  if(a?.physicalAction || a?.exploring)return true;
  if(p.passed)return false;
- if((a?.actionsUsed??0)>=ACTIONS_PER_TURN)return false;
+ if((a?.actionsUsed??0)>=turnActionLimit(s))return false;
  if(p.actionTokens>0)return true;
  if(!a?.discardedExit&&getDiscardMoveCards(p,a).length>0&&hasExitDestination(s,p))return true;
  if(isInStartingRoom(s,p))return false;
@@ -2708,7 +2841,7 @@ function recordRecapCard(s:GameState,role:TurnRecapCard['role'],ownerId:string,c
 function startActivation(s: GameState, p: Player) {
  s.currentPlayerId=p.id; s.activation={playerId:p.id,actionsUsed:0,exploring:0,sequencedSpellUsed:false,spellsCast:0,discardedExit:false,roomEffectUsed:false,physicalAction:null};
  s.turnRecapDraft={playerId:p.id,logStart:s.log.length,cards:[]};
- s.log.push(`${p.name} starts their turn: 2 actions total across physical actions, spell casts, and discard-to-move.`);
+ s.log.push(s.sandbox?`${p.name} is now the active sandbox mage (unlimited actions).`:`${p.name} starts their turn: 2 actions total across physical actions, spell casts, and discard-to-move.`);
 }
 
 function cleanup(s: GameState) {
@@ -2760,6 +2893,8 @@ function scoreEndgame(s:GameState) {
 
 function finishActivation(s: GameState) {
  const id=s.currentPlayerId!;
+ // A sandbox turn never ends: the same mage simply keeps acting.
+ if(s.sandbox){startActivation(s,getPlayer(s,id));return;}
  s.log.push(`${getPlayer(s,id).name} ends their turn.`);
  const draft=s.turnRecapDraft;
  if(draft) {
@@ -3659,7 +3794,7 @@ function castSpell(s: GameState, p: Player, command: Extract<GameAction,{type:'C
  else {
   assert(a.exploring===0,'Finish exploring first');
   requireNoPendingPhysical(a);
-  requireTurnAction(a);
+  requireTurnAction(s,a);
  }
  assert(!isInStartingRoom(s,p),'Leave the starting room before casting spells');
  if(command.type==='CAST_POWERFUL_SPELL')throw new GameRuleError('Forgotten spells cannot be cast from hand; prepare them in a later Preparation phase and use CAST_SPELL');
@@ -3667,7 +3802,7 @@ function castSpell(s: GameState, p: Player, command: Extract<GameAction,{type:'C
  const prepared=p.prepared[action.slot];
  const card=prepared&&!prepared.used?prepared.card:undefined;
  assert(card,'Spell unavailable');
- if(action.slot!=='rapid'&&!freeWithinRoom) {
+ if(action.slot!=='rapid'&&!freeWithinRoom&&!s.sandbox) {
   assert(!a.sequencedSpellUsed,'Only one sequenced spell per turn');
   assert(slots.find(slot=>p.prepared[slot] && !p.prepared[slot]!.used)===action.slot,'Cast numbered spells in order 1 → 2 → 3');
  }
@@ -3819,6 +3954,9 @@ function runAction(state: GameState, action: GameAction, answers: DecisionAnswer
  assert(!('dummy' in action) || action.type==='CAST_SPELL' || action.type==='CAST_POWERFUL_SPELL','Dummy targeting is only available for spell cards');
  assert(!('side' in action),'A spell’s side is chosen during Preparation, not when casting');
  const p=getPlayer(s,action.playerId);
+ // Sandbox mages never run out of physical tokens or cubes.
+ if(s.sandbox)for(const mage of s.players){mage.actionTokens=SANDBOX_TOKENS;mage.cubes.available=Math.max(mage.cubes.available,25);}
+ assert(!s.sandbox||(action.type!=='END_ACTIVATION'&&action.type!=='PASS_ROUND'&&action.type!=='ADVANCE_PHASE'),'Turns and phases do not end in sandbox mode');
  switch(action.type) {
   case 'UNDO_ACTION': case 'REDO_ACTION': throw new GameRuleError('History commands must be intercepted by the server; the engine does not process undo/redo');
   case 'DRAFT_SCHOOL': {
@@ -4143,7 +4281,7 @@ function runAction(state: GameState, action: GameAction, answers: DecisionAnswer
   case 'DISCARD_EXIT': {
   const a=requireActivation(s,p.id);assert(a.exploring===0,'Finish exploring first');
   requireNoPendingPhysical(a);
-  requireTurnAction(a);
+  requireTurnAction(s,a);
   const leavingStart=isInStartingRoom(s,p);
   assert(!a.discardedExit,'Already used a discard-to-move this turn');
   validateExitDestination(s,p,action.destination);
@@ -4215,11 +4353,19 @@ function runAction(state: GameState, action: GameAction, answers: DecisionAnswer
   afterAction(s);
    break;
   }
+  case 'SANDBOX_SWITCH_MAGE': case 'SANDBOX_GIVE_SPELL': case 'SANDBOX_REMOVE_ACTIVE_SPELL': case 'SANDBOX_ADD_QUEST': case 'SANDBOX_REMOVE_QUEST':
+  case 'SANDBOX_ADD_EVENT': case 'SANDBOX_REMOVE_EVENT': case 'SANDBOX_SET_ROOM_BUILT': case 'SANDBOX_REACTIVATE_ROOM':
+   runSandboxAction(s,p,action);break;
   default: throw new GameRuleError('Unknown game action');
  }
  // Trigger destruction during activation or movement must release the lock and
  // follow the normal paid-action/free-phase handoff exactly once.
  while(s.evocationActivation && !s.evocations.some(e=>e.id===s.evocationActivation!.evocationId))finishEvocation(s);
+ if(s.sandbox) {
+  for(const mage of s.players){mage.actionTokens=SANDBOX_TOKENS;mage.cubes.available=Math.max(mage.cubes.available,25);}
+  scrubSandboxCards(s);
+  if(!s.evocationActivation)for(const e of s.evocations)e.activated=false;
+ }
  instructionContexts.delete(s);
  return s;
 }

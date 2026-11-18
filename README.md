@@ -48,6 +48,16 @@ The server scripts (`npm run dev -w @brw/server`, `npm run start -w @brw/server`
 - When every human mage leaves, the battle is kept instead of being deleted, and the room list shows it as **saved** with the mage names. A server restart (including the dev watcher) restores it with humans disconnected and AI seats still server-controlled.
 - To resume, each mage joins the room (**Join room**, not **Create room**) from the browser that originally joined. Enter the same room password if one was set. The browser's private reconnect token restores only its own seat; the game stays paused until all mages are back. Undo/Redo history is not saved. The file holds hidden hands, decks, room-password verifiers, and reconnect-token verifiers, so treat it as private. Older saved battles created before reconnect tokens were introduced do not contain the credentials needed for authenticated reconnects.
 
+### Sandbox mode (local/dev only)
+
+**Sandbox mode** on the landing page opens a private Action-phase-only room with four dummy mages named Rose, Blue, Amber and Green. One browser controls all four; switch with the buttons at the top of the **Sandbox tools** panel.
+
+- Actions are unlimited (the turn never ends; End turn, Undo/Redo, saving and the phase track are hidden) and action tokens and cubes are topped up before each action.
+- **Spells**: search every spell, load its Light or Dark side into the Quick or numbered slot of the active mage, then cast it normally (any slot order). Active (readied/ongoing) spells list with **Remove**.
+- **Quests**: add any quest to a chosen mage, or remove held quests. **Events**: add any event (it resolves immediately; ongoing ones go on the event board) or remove one from the board.
+- **Rooms**: **Build** / **Unbuild** any non-starting room (cubes return to their owners) and **Reactivate** a used room.
+- Sandbox rooms are not listed, saved or resumable.
+
 ### Starting setup and drafts
 
 - When all joined mages mark ready, the server starts `SETUP`, randomizes the first player and assigns the starting rooms. School picks proceed in that order; each player drafts one still-available school. Mage picks then proceed in reverse order from Tizio, Caio, Sempronio, and Tiriki. Each mage has the same current stats (10 health, 2 attack, 2 movement) and a distinct signature spell with three identical copies in its supply; the drafted mage contributes one copy to its owner's grimoire.

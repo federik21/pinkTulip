@@ -6,7 +6,7 @@ export type SavedRoom = { id: string; savedAt: string; game: GameState; password
 type SaveFile = { version: 2; rooms: SavedRoom[] };
 
 // Only a started, unfinished battle is worth resuming; lobbies and finished games are not saved.
-export const isSavable = (game: GameState) => game.phase !== 'LOBBY' && game.phase !== 'GAME_OVER';
+export const isSavable = (game: GameState) => !game.sandbox && game.phase !== 'LOBBY' && game.phase !== 'GAME_OVER';
 
 function isSavedRoom(value: unknown): value is SavedRoom {
  if (!value || typeof value !== 'object') return false;

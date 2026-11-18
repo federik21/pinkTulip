@@ -1,6 +1,6 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import { addPlayerToLobby, createGame, GameRuleError, GameState, PlayerId, MAX_MAGES } from '@brw/game-engine';
+import { addPlayerToLobby, applyAction, createGame, createSandboxGame, GameRuleError, GameState, PlayerId, MAX_MAGES } from '@brw/game-engine';
 import { ActionHistory } from './action-history';
 import { publicState } from './public-state';
 import { isSavable, saveFileFromEnv, SessionStore } from './session-store';
@@ -34,7 +34,7 @@ function passwordMatches(password:string,stored:string) {
 const normalizedName=(name:string)=>name.normalize('NFKC').trim().toLowerCase();
 function roomList() {
  // A battle nobody is connected to is a saved session; list its mage names so players know which name resumes which seat.
- return [...rooms.values()].map(r=>r.clients.size===0&&isSavable(r.game)
+ return [...rooms.values()].filter(r=>!r.game.sandbox).map(r=>r.clients.size===0&&isSavable(r.game)
   ?{id:r.id,players:r.game.players.length,capacity:MAX_MAGES,status:'saved',mages:r.game.players.map(p=>p.name),passwordProtected:!!r.passwordHash}
   :{id:r.id,players:r.game.players.length,capacity:MAX_MAGES,status:r.game.phase==='LOBBY'?'waiting':'playing',passwordProtected:!!r.passwordHash});
 }
@@ -113,6 +113,17 @@ function joinRoom(c: Client, roomId: string, name: string, password:string, reco
  send(c,{type:'WELCOME',playerId:seat.id,roomId,reconnectToken:issuedToken}); broadcast(room); broadcastRoomList(); store?.schedule();
 }
 
+// A sandbox is private to its client: one seat controls all four dummy mages and nothing is saved or listed.
+function createSandboxRoom(c: Client, roomId: string) {
+ if(c.roomId) throw new GameRuleError('Already in a room. Reload to join another.');
+ if(!roomId || roomId.length>48) throw new GameRuleError('Room name must have 1–48 characters');
+ if(rooms.has(roomId))throw new GameRuleError('Room already exists. Choose another name.');
+ const room:Room={id:roomId,game:createSandboxGame(),clients:new Set([c]),history:new ActionHistory(),reconnectTokens:new Map()};
+ rooms.set(roomId,room);
+ c.roomId=roomId;c.playerId='p1';
+ send(c,{type:'WELCOME',playerId:'p1',roomId});broadcast(room);
+}
+
 const port=Number(process.env.PORT??8080);
 const wss=new WebSocketServer({port});
 wss.on('listening',()=>{
@@ -129,6 +140,10 @@ wss.on('connection',ws=>{
    const msg=JSON.parse(raw.toString());
    if(!msg || typeof msg!=='object')throw new GameRuleError('Invalid message');
    requestId=typeof msg.requestId==='string'?msg.requestId.slice(0,80):null;
+   if(msg.type==='CREATE_SANDBOX') {
+    if(typeof msg.roomId!=='string')throw new GameRuleError('Room name is required');
+    createSandboxRoom(c,msg.roomId.trim());return;
+   }
    if(msg.type==='JOIN'||msg.type==='CREATE_ROOM') {
     if(typeof msg.roomId!=='string'||typeof msg.playerName!=='string')throw new GameRuleError('Room name and mage name are required');
     if(msg.password!==undefined&&typeof msg.password!=='string')throw new GameRuleError('Room password must be text');
@@ -149,6 +164,13 @@ wss.on('connection',ws=>{
     send(c,{type:'SESSION_SAVED',requestId,roomId:room.id,savedAt});return;
    }
    if(!msg.action || typeof msg.action.type!=='string')throw new GameRuleError('Missing action');
+   if(room.game.sandbox) {
+    // The sandbox client controls every dummy mage; there is no undo and nobody to wait for.
+    if(!room.game.players.some(p=>p.id===msg.action.playerId))throw new GameRuleError('Unknown mage');
+    const sandboxFrames:GameState[]=[];
+    room.game=applyAction(room.game,msg.action,sandboxFrames);room.history.clear();
+    broadcast(room,sandboxFrames,()=>{if(requestId)send(c,{type:'ACTION_APPLIED',requestId});});return;
+   }
    if(msg.action.playerId!==c.playerId)throw new GameRuleError('You cannot act for another player');
    if(room.game.phase!=='LOBBY' && !room.game.players.every(p=>p.connected))throw new GameRuleError('Game paused: waiting for the other mages to reconnect');
   const frames:GameState[]=[];

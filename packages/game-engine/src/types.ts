@@ -354,6 +354,8 @@ export type GameState = {
  eventDiscards?: Record<1 | 2 | 3, EventCard[]>;
  questDecks?: Record<1 | 2 | 3, Quest[]>;
  questDiscards?: Record<1 | 2 | 3, Quest[]>;
+ // Sandbox: a single-client Action-phase playground with four controllable dummy mages.
+ sandbox?: boolean;
 };
 export type GameAction =
  // Transport commands: intercepted by the server, never resolved by the engine.
@@ -402,4 +404,14 @@ export type GameAction =
  | { type: 'PUNCH'; playerId: PlayerId; targetId: PlayerId; roomEffect?: 'START' | 'END'; roomTargetId?: RoomId }
  | { type: 'CAST_SPELL'; playerId: PlayerId; slot: 'rapid' | 'slot1' | 'slot2' | 'slot3'; targetPlayerId?: PlayerId; targetEvocationId?: string; roomId?: RoomId; dummy?: boolean }
  // Legacy wire compatibility only: forgotten spells must be prepared and use CAST_SPELL.
- | { type: 'CAST_POWERFUL_SPELL'; playerId: PlayerId; cardId: string; targetPlayerId?: PlayerId; targetEvocationId?: string; roomId?: RoomId; dummy?: boolean };
+ | { type: 'CAST_POWERFUL_SPELL'; playerId: PlayerId; cardId: string; targetPlayerId?: PlayerId; targetEvocationId?: string; roomId?: RoomId; dummy?: boolean }
+ // Sandbox-only commands (rejected outside sandbox games). `face` rather than `side`: the engine forbids a wire `side`.
+ | { type: 'SANDBOX_SWITCH_MAGE'; playerId: PlayerId }
+ | { type: 'SANDBOX_GIVE_SPELL'; playerId: PlayerId; cardId: string; face?: SpellSide; slot?: 'rapid' | 'slot1' | 'slot2' | 'slot3' }
+ | { type: 'SANDBOX_REMOVE_ACTIVE_SPELL'; playerId: PlayerId; activeSpellId: string }
+ | { type: 'SANDBOX_ADD_QUEST'; playerId: PlayerId; questName: string }
+ | { type: 'SANDBOX_REMOVE_QUEST'; playerId: PlayerId; questId: string }
+ | { type: 'SANDBOX_ADD_EVENT'; playerId: PlayerId; eventId: string }
+ | { type: 'SANDBOX_REMOVE_EVENT'; playerId: PlayerId; slot: number }
+ | { type: 'SANDBOX_SET_ROOM_BUILT'; playerId: PlayerId; roomId: RoomId; built: boolean }
+ | { type: 'SANDBOX_REACTIVATE_ROOM'; playerId: PlayerId; roomId: RoomId };
