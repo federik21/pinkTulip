@@ -40,6 +40,44 @@ describe('Forge rebuilt room resolves each step as its own interruptible moment'
   expect(after.players[0].wizard.alive).toBe(true);
  });
 
+ it('a defeat during a spell-activated Forge returns the mage to its cell before the next move', () => {
+  const s = fixture();
+  const forge = s.board.rooms.find(r => r.color === 'crimson' && !r.startingFor)!;
+  forge.reconstructed = true; forge.rebuiltEffect = 'FORGE_REBUILT';
+  const [p1, p2] = s.players;
+  p1.wizard.position = { ...forge.tiles[0] };
+  p1.wizard.damageCubes = 9; p1.wizard.damageByPlayer = { p2: 9 };
+  p2.cubes.available -= 9; p2.cubes.onWizard = 9;
+  const prick: Card = {
+   id: 'prick', name: 'Prick', kind: 'SPELL', effects: mainEffects([]), range: 1, target: 'MAGE',
+   ongoing: { trigger: { event: 'ENTER_ROOM', relation: 'ENEMY', scope: 'ANY' }, effects: [{ effect: 'DAMAGE', amount: 1, target: 'EVENT_ACTOR' }] },
+  };
+  s.ongoingSpells = [{ id: 'prick-active', playerId: 'p2', targetPlayerId: 'p2', card: prick }];
+  s.activeSpellOrder = ['prick-active'];
+  // The Forge runs inside the spell's own Moment, so its reactions used to wait for the whole spell to end.
+  const spark: Card = {
+   id: 'spark', name: 'Spark', kind: 'SPELL', effects: mainEffects([{ effect: 'ACTIVATE_ROOM' }]), range: 0, target: 'SELF',
+  };
+  p1.prepared.rapid = { card: spark, used: false };
+  const cell = p1.wizard.startingRoomId;
+  const cellRoom = s.board.rooms.find(r => r.id === cell)!;
+  const fromCell = new Set(s.board.tiles
+   .filter(t => cellRoom.tiles.some(c => Math.max(Math.abs(c.q - t.q), Math.abs(c.r - t.r), Math.abs(-c.q - c.r + t.q + t.r)) === 1))
+   .map(t => s.board.rooms.find(r => r.tiles.some(h => h.q === t.q && h.r === t.r))?.id)
+   .filter(id => id && !s.board.rooms.find(r => r.id === id)!.startingFor));
+
+  let after = applyAction(s, { type: 'CAST_SPELL', playerId: 'p1', slot: 'rapid' });
+  const prompts: Record<string, string[]> = {};
+  while (after.pendingDecision?.kind === 'CHOICE') {
+   const decision = after.pendingDecision;
+   prompts[decision.prompt] = decision.options.map(o => o.roomId!);
+   after = applyAction(after, { type: 'RESPOND_CHOICE', playerId: decision.playerId, key: decision.key, choiceId: decision.options[0].id });
+  }
+  expect((after.feedbackEvents ?? []).filter(e => e.kind === 'MAGE_DEFEATED')).toHaveLength(1);
+  const secondMove = Object.entries(prompts).find(([prompt]) => prompt.startsWith('Forge move 2'))![1];
+  expect(secondMove.sort()).toEqual([...fromCell].sort());
+ });
+
  it('reports the state at the end of every moment, only for completed actions', () => {
   const s = fixture();
   const forge = s.board.rooms.find(r => r.color === 'crimson' && !r.startingFor)!;

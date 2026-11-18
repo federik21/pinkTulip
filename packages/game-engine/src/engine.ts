@@ -2582,7 +2582,7 @@ function activateRoomBody(s:GameState,p:Player,targetRoomId?:string,via?:{room:R
  // Reactions to a room activation (Suffocation) resolve after the room's effect.
  modelEvent(s,'ROOM_ACTIVATED',actor,actor,room!.id);
  };
- const roomStep=(label:string,run:()=>void):EffectStep=>({label:`${room!.name} · ${label}: `,text:'',run});
+ const roomStep=(label:string,run:()=>void):EffectStep=>({label:`${room!.name} · ${label}: `,text:'',run,settle:effect==='FORGE_REBUILT'});
  if(effect==='FORGE_REBUILT') {
   const forge:Array<['move'|'attack',string]>=[['move','Forge move 1'],['move','Forge move 2'],['attack','Forge attack 1'],['move','Forge move 3'],['move','Forge move 4'],['attack','Forge attack 2']];
   resolveEffect(s,undefined,forge.map(([kind,label])=>roomStep(label,()=>kind==='move'?roomSequenceMove(s,p,label):roomSequenceAttack(s,p,label))),()=>atMomentEnd(s,afterRoomEffect));
@@ -3020,7 +3020,17 @@ function casterPosition(s:GameState,caster:Player,actor:ModelSnapshot|undefined,
  return seen?.position??caster.wizard.position;
 }
 // One Moment of an Effect, ready to resolve. `skip` returns why the Moment cannot be applied at all.
-type EffectStep={label:string;text:string;resolving?:string;skip?:()=>string|undefined;run:()=>void;unwrapped?:boolean};
+type EffectStep={label:string;text:string;resolving?:string;skip?:()=>string|undefined;run:()=>void;unwrapped?:boolean;settle?:boolean};
+// Resolve every reaction (and defeat/respawn) queued so far, even when this Effect runs inside an outer
+// Moment (spell, quest reward) whose own boundary has not been reached yet.
+function settleQueuedEvents(s:GameState) {
+ const ctx=context(s),depth=ctx.momentDepth;
+ if(depth===0)return;
+ ctx.momentDepth=0;
+ try {
+  while(ctx.events.length)for(const event of ctx.events.splice(0))resolveQueuedEvent(s,event);
+ } finally {ctx.momentDepth=depth;}
+}
 /**
  * The single place where an Effect resolves: Moments run in order, each as a complete step with its own
  * moment boundary (interrupts finish before the next Moment). A Moment that cannot be applied is skipped
@@ -3038,7 +3048,9 @@ function resolveEffect(s:GameState,source:Card|undefined,steps:EffectStep[],onRe
    if(reason){s.log.push(`${step.label}skipped; ${reason}.`);return;}
    if(step.text)s.log.push(`${step.label}${step.text}`);
    step.run();
-  });}finally{ctx.resolving=previous;}
+  });
+  if(step.settle)settleQueuedEvents(s);
+  }finally{ctx.resolving=previous;}
  }
  onResolved?.();
 }
