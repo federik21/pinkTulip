@@ -277,3 +277,18 @@ describe('privacy, legal-oracle failures, and bounded play', () => {
   expect(s).toEqual(before);
  });
 });
+describe('bot rebuilt Forge', () => {
+ it('completes move, move, attack, move, move one command at a time', () => {
+  let s = fixture(['p1']);
+  const forge = s.board.rooms.find(r => r.color === 'crimson' && !r.startingFor)!;
+  forge.reconstructed = true; forge.rebuiltEffect = 'FORGE_REBUILT';
+  s.players[0].wizard.position = { ...forge.tiles[0] };
+  s = applyAction(applyAction(s, { type: 'BEGIN_PHYSICAL_ACTION', playerId: 'p1', kind: 'ATTACK' }), { type: 'ACTIVATE_ROOM', playerId: 'p1' });
+  expect(s.activation?.forge).toBeDefined();
+  const types: string[] = [];
+  for (let i = 0; i < 8 && s.activation?.forge; i++) { const a = next(s); types.push(a.type); s = applyAction(s, a); }
+  expect(s.activation?.forge).toBeUndefined();
+  expect(types.every(t => t === 'FORGE_MOVE' || t === 'FORGE_ATTACK' || t === 'FORGE_SKIP')).toBe(true);
+  expect(types.filter(t => t === 'FORGE_MOVE')).toHaveLength(4);
+ });
+});

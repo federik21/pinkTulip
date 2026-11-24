@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { turnActionLimit, getAllMoments, ELEMENT_GLYPHS, getEffectiveSpell, getSpellForSide, SpellSide, spellFilterAllows, spellReaches, getSpellType, getDiscardMoveCards, canUseSpellDummy, spellCanTargetModel, upgradeLegacyCards, getMageEvocationCount, getRoomEffect, roomEffectNeedsTarget, Card, EventCard, GameAction, GameState, Player, Room, MAX_MAGES, MIN_MAGES, ROOM_COLORS, ROOM_EFFECT_LABELS, isInStartingRoom, isWithinSpellRange, mustLeaveCell, hexDistance, hexKey, isUnstable } from '@brw/game-engine';
 import type { TurnRecapCard } from '@brw/game-engine';
 import { ActiveEvocationControls, EvocationSupply, EvocationsPanel, evocationIcon, targetModels } from './EvocationsPanel';
-import { PhysicalActionsPanel, PhysicalBannerActions, physicalContext } from './PhysicalActionsPanel';
+import { ForgeBannerActions, PhysicalActionsPanel, PhysicalBannerActions, physicalContext } from './PhysicalActionsPanel';
 import { useBoardZoom, ZoomControls } from './BoardZoom';
 import { CombatFeedback, FeedbackPulse, useGameFeedback } from './CombatFeedback';
 const MOMENT_MS=1500; // keep in sync with server SLOW_AI_STEP_MS
@@ -444,7 +444,7 @@ function App() {
  const showHistory=!sandbox&&!!game.history&&(game.history.canUndo||game.history.canRedo);
  const cellExitRequired=mustLeaveCell(game,me);
  const readyExitCard=!!exitCardId&&getDiscardMoveCards(me,active?.playerId===me.id?active:null).some(card=>card.id===exitCardId);
- const endTurnDisabled=pending||cellExitRequired||!!active?.physicalAction||!!active?.exploring||(turnActionsUsed<1&&!active?.spellsCast&&!active?.discardedExit);
+ const endTurnDisabled=pending||cellExitRequired||!!active?.physicalAction||!!active?.exploring||!!active?.forge||(turnActionsUsed<1&&!active?.spellsCast&&!active?.discardedExit);
  const openQuickControls=(tab:ControlTab)=>{
   quickOpener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
   setControlTab(tab);setQuickMode(true);setQuickControls(true);
@@ -524,7 +524,7 @@ function App() {
     {game.phase==='ACTION'&&<section className="phase-panel"><div className="section-heading"><div><span className="eyebrow">Your prepared grimoire · 1 action per cast</span><h2>{game.evocationActivation?.playerId===me.id?'Finish your evocation activation':myTurn?'Choose your next action':'Watch the other mage’s turn'}</h2></div><span className="badge">{myTurn?sandbox?'∞ turn actions':`${turnActionsRemaining} turn actions left`:me.passed?'Passed':'Waiting'}</span></div>
     {inStart&&<div className="notice">Leave your starting room with Explore or discard-to-move using any unused prepared spell before casting or attacking.</div>}
     {myTurn&&active?.physicalAction&&<div className="notice">Finish or skip your {active.physicalAction.kind==='EXPLORE'?'Explore':'Attack'} effects before casting spells.</div>}
-      <div className="cards prepared">{slotKeys.map((key,i)=>{const c=me.prepared[key];return c&&<SpellCard key={key} card={c.card} half side={c.side??'LIGHT'} used={c.used} label={key==='rapid'?'✧ Quick':`Spell ${i+1}`} selected={key===selectedSlot} disabled={pending||!myTurn||turnActionsRemaining===0||inStart||!!active?.physicalAction||!!active?.exploring||c.used||(!sandbox&&key!=='rapid'&&(key!==nextSlot||!!active?.sequencedSpellUsed))} onClick={()=>{const face=getSpellForSide(game,me,c.card,c.side);const hidden=['TRAP','PROTECTION'].includes(getSpellType(face));setSelectedSlot(old=>old===key?null:key);setSelectedRoom(!hidden&&selectedSlot!==key&&face.target==='SELF'?game.board.rooms.find(r=>r.tiles.some(h=>hexKey(h)===hexKey(me.wizard.position)))?.id??null:null);setSelectedModelId('');setDummy(false);setExitCardId('');if(quickControls)closeQuickControls();setToast(hidden?'Confirm activation. No room or target is chosen.':face.target==='SELF'?'Your mage is selected. Confirm the spell to cast on yourself.':'Choose a highlighted room, then an eligible target.');}}/>;})}</div>
+      <div className="cards prepared">{slotKeys.map((key,i)=>{const c=me.prepared[key];return c&&<SpellCard key={key} card={c.card} half side={c.side??'LIGHT'} used={c.used} label={key==='rapid'?'✧ Quick':`Spell ${i+1}`} selected={key===selectedSlot} disabled={pending||!myTurn||turnActionsRemaining===0||inStart||!!active?.physicalAction||!!active?.exploring||!!active?.forge||c.used||(!sandbox&&key!=='rapid'&&(key!==nextSlot||!!active?.sequencedSpellUsed))} onClick={()=>{const face=getSpellForSide(game,me,c.card,c.side);const hidden=['TRAP','PROTECTION'].includes(getSpellType(face));setSelectedSlot(old=>old===key?null:key);setSelectedRoom(!hidden&&selectedSlot!==key&&face.target==='SELF'?game.board.rooms.find(r=>r.tiles.some(h=>hexKey(h)===hexKey(me.wizard.position)))?.id??null:null);setSelectedModelId('');setDummy(false);setExitCardId('');if(quickControls)closeQuickControls();setToast(hidden?'Confirm activation. No room or target is chosen.':face.target==='SELF'?'Your mage is selected. Confirm the spell to cast on yourself.':'Choose a highlighted room, then an eligible target.');}}/>;})}</div>
     {spell&&<>
     <p className="hint">1 turn action per spell; no physical token. One numbered spell per turn. Finite range follows a straight hex line; infinite range ignores line of sight.</p>
     {activatingSpell&&<p className="notice">Activate face down without choosing a room or target. Only the spell type is public. You may reveal when its condition occurs, or keep it hidden. Unrevealed cards return to hand at Cleanup.</p>}
@@ -540,7 +540,8 @@ function App() {
   {!sandbox&&<nav className="phase-track">{(['SETUP','BLACK_ROSE','STUDY','PREPARATION','ACTION','EVOCATION','CLEANUP'] as const).map((phase,i)=><div key={phase} className={game.phase===phase?'current':''}><small>0{i+1}</small><span>{phaseInfo[phase][1]}</span></div>)}</nav>}
   {actingPlayer&&<div className="turn-banner" style={mageStyle(actingPlayer.id)}><span className="acting-mage-icon" aria-hidden="true">{emoji[actingPlayer.id]}</span><div className="turn-banner-text" role="status" aria-live="polite"><span className="eyebrow">{actingPlayer.id===me.id?'Your turn':'Mage acting'}</span><strong>{actingPlayer.name}</strong><small>{game.evocationActivation?'Controlling an evocation':game.phase==='EVOCATION'?'Choosing an evocation':'Taking an Action turn'}</small></div>
   {(showHistory||myTurn)&&<div className="turn-banner-controls">
-    {myTurn&&active?.physicalAction&&<PhysicalBannerActions game={game} me={me} pending={pending} effectTargetId={effectTargetId} beginRoomPick={beginRoomPick} send={send}/>}
+    {myTurn&&active?.forge&&<ForgeBannerActions game={game} me={me} pending={pending} send={send}/>}
+    {myTurn&&active?.physicalAction&&!active.forge&&<PhysicalBannerActions game={game} me={me} pending={pending} effectTargetId={effectTargetId} beginRoomPick={beginRoomPick} send={send}/>}
     {showHistory&&<div className="turn-history" role="group" aria-label="Action history"><button type="button" aria-label="Undo action" title={game.history?.undoLabel?`Undo: ${game.history.undoLabel}`:undefined} disabled={!enabled||pending||!game.history?.canUndo} onClick={()=>send({type:'UNDO_ACTION',playerId:me.id})}><span aria-hidden="true">↶ </span>Undo</button><button type="button" aria-label="Redo action" title={game.history?.redoLabel?`Redo: ${game.history.redoLabel}`:undefined} disabled={!enabled||pending||!game.history?.canRedo} onClick={()=>send({type:'REDO_ACTION',playerId:me.id})}>Redo<span aria-hidden="true"> ↷</span></button></div>}
     {myTurn&&cellExitRequired&&<small className="cell-exit-reminder" role="status">Use your last action to leave the cell.</small>}
     {myTurn&&!sandbox&&<button type="button" className="primary end-turn" disabled={endTurnDisabled} onClick={()=>{setExitCardId('');send({type:'END_ACTIVATION',playerId:me.id});}}>End turn <span className="turn-action-count">({turnActionsUsed}/{turnActionLimit(game)})</span></button>}
@@ -584,7 +585,7 @@ function App() {
      </>}
     quests={<QuestsPanel game={game} me={me} disabled={!enabled||pending} send={send}/>}
     />
-    <section className="board-panel"><div className="section-heading"><div><span className="eyebrow">The lodge</span><h2>{mapPick?'Choose a highlighted room':movingEvocation&&activeEvocation?`${activeEvocation.name} #${evocationNumber(game,activeEvocation)} · choose an adjacent space`:exitCardId&&myTurn?'Discard to move · choose an adjacent space':spell?`Target: ${spell.name}${dummy?' · dummy':''}`:active?.exploring&&myTurn?'Explore · choose an adjacent space':'Chambers of the BR'}</h2></div><div className="board-tools"><ZoomControls zoom={boardZoom.zoom} onZoomIn={boardZoom.zoomIn} onZoomOut={boardZoom.zoomOut} onReset={boardZoom.resetZoom}/><label className="board-effect-switch"><input type="checkbox" checked={showRoomEffects} onChange={event=>setShowRoomEffects(event.target.checked)}/> Effects</label><button type="button" className="info-button" aria-label="Lodge information" onClick={()=>setInfoPopup('lodge')}>ⓘ Info</button></div></div>
+    <section className="board-panel"><div className="section-heading"><div><span className="eyebrow">The lodge</span><h2>{mapPick?'Choose a highlighted room':active?.forge&&myTurn?(active.forge.steps[active.forge.index]==='move'?`Forge · step ${active.forge.index+1} of ${active.forge.steps.length} · choose an adjacent room`:`Forge · step ${active.forge.index+1} of ${active.forge.steps.length} · attack or skip`):movingEvocation&&activeEvocation?`${activeEvocation.name} #${evocationNumber(game,activeEvocation)} · choose an adjacent space`:exitCardId&&myTurn?'Discard to move · choose an adjacent space':spell?`Target: ${spell.name}${dummy?' · dummy':''}`:active?.exploring&&myTurn?'Explore · choose an adjacent space':'Chambers of the BR'}</h2></div><div className="board-tools"><ZoomControls zoom={boardZoom.zoom} onZoomIn={boardZoom.zoomIn} onZoomOut={boardZoom.zoomOut} onReset={boardZoom.resetZoom}/><label className="board-effect-switch"><input type="checkbox" checked={showRoomEffects} onChange={event=>setShowRoomEffects(event.target.checked)}/> Effects</label><button type="button" className="info-button" aria-label="Lodge information" onClick={()=>setInfoPopup('lodge')}>ⓘ Info</button></div></div>
       {game.phase!=='LOBBY'&&<ol className="map-player-order" aria-label={`Turn order, ${mapPlayerOrder[0]?.name} first`}>
        {mapPlayerOrder.map((player,index)=><li className={player.id===actingPlayer?.id?'map-player-active':''} data-player-id={player.id} aria-label={`${player.name}${index===0?', first in turn order':''}${player.id===actingPlayer?.id?', acting now':''}`} title={player.name} style={mageStyle(player.id)} key={player.id}><span className="map-player-icon" aria-hidden="true">{index===0&&<span className="map-first-crown">♛</span>}{emoji[player.id]}</span></li>)}
       </ol>}
@@ -598,12 +599,16 @@ function App() {
       const segments=cubeSegments(r.cubesByPlayer,r.instability,r.instabilityLimit);
       const evocationReachable=!!movingEvocation&&(game.evocationActivation?.movesRemaining??0)>0&&hexDistance(h,movingEvocation.position)===1&&!r.startingFor;
       const mageReachable=myTurn&&(!!active?.exploring||readyExitCard&&turnActionsRemaining>0&&!active?.physicalAction&&!active?.discardedExit)&&hexDistance(h,me.wizard.position)===1&&!r.startingFor;
-      const reachable=evocationReachable||mageReachable;
+      // A Forge move names the exact adjacent tile, which matters for rooms of several hexes.
+      const forgeMoving=myTurn&&active?.forge?.steps[active.forge.index]==='move';
+      const forgeTile=forgeMoving&&!r.startingFor?r.tiles.find(tile=>hexDistance(tile,me.wizard.position)===1):undefined;
+      const reachable=active?.forge?!!forgeTile:evocationReachable||mageReachable;
       const targetable=!mapPick&&myTurn&&turnActionsRemaining>0&&!!spell&&canTarget(r);
       const pickable=!!mapPick&&mapPick.rooms.has(r.id);
       const choose=()=>{
       if(pending)return;
       if(mapPick){if(pickable)mapPick.select(r.id);return;}
+      if(myTurn&&active?.forge){if(forgeTile)send({type:'FORGE_MOVE',playerId:me.id,destination:forgeTile});else{setSelectedRoom(r.id);setSelectedModelId('');}return;}
       if(evocationReachable)send({type:'EVOCATION_STEP',playerId:me.id,destination:h});
       else if(mageReachable&&exitCardId&&!active?.exploring){send({type:'DISCARD_EXIT',playerId:me.id,cardId:exitCardId,destination:h});setExitCardId('');}
       else if(reachable)send({type:'EXPLORE_STEP',playerId:me.id,destination:h});

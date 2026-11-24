@@ -175,8 +175,20 @@ function* discardExit(s: GameState, p: Player): Generator<GameAction> {
   yield { type: 'DISCARD_EXIT', playerId: p.id, cardId: card.id, destination };
  }
 }
+function* forgeSteps(s: GameState, p: Player): Generator<GameAction> {
+ const forge = s.activation!.forge!;
+ if (forge.steps[forge.index] === 'attack') {
+  for (const enemy of enemies(s, p)) if (hexKey(enemy.position) === hexKey(p.wizard.position)) yield { type: 'FORGE_ATTACK', playerId: p.id, targetId: enemy.id };
+  yield { type: 'FORGE_SKIP', playerId: p.id };
+  return;
+ }
+ // Close in on an enemy; any other legal neighbour is a fallback so the Forge always finishes.
+ for (const destination of route(s, p, p.wizard.position)) yield { type: 'FORGE_MOVE', playerId: p.id, destination };
+ for (const destination of s.board.tiles) if (areAdjacent(p.wizard.position, destination)) yield { type: 'FORGE_MOVE', playerId: p.id, destination };
+}
 function* physical(s: GameState, p: Player): Generator<GameAction> {
  const a = s.activation!;
+ if (a.forge) { yield* forgeSteps(s, p); return; }
  if (a.exploring > 0) {
   for (const destination of route(s, p, p.wizard.position)) yield { type: 'EXPLORE_STEP', playerId: p.id, destination };
   if (!a.physicalAction && !a.roomEffectUsed) yield { type: 'END_EXPLORE', playerId: p.id, activateRoomAtEnd: true };
@@ -239,7 +251,7 @@ function* decisions(s: GameState, p: Player): Generator<GameAction> {
 function* actionTurn(s: GameState, p: Player): Generator<GameAction> {
  const a = s.activation;
  if (!a || a.playerId !== p.id) return;
- if (a.physicalAction || a.exploring > 0) { yield* physical(s, p); return; }
+ if (a.forge || a.physicalAction || a.exploring > 0) { yield* physical(s, p); return; }
  for (const quest of quests(p).filter(q => q.completed && !q.claimed)) {
   if (!quest.rewardAction) yield { type: 'USE_QUEST_REWARD', playerId: p.id, questId: quest.id };
   else for (const choice of targets(s, p, quest.rewardAction)) yield { type: 'USE_QUEST_REWARD', playerId: p.id, questId: quest.id, ...choice.target };

@@ -204,7 +204,7 @@ export const ROOM_EFFECT_LABELS: Record<RoomEffect,string> = {
  BIBLIOTHECA_STANDARD:'Draw 1 quest', BIBLIOTHECA_REBUILT:'Draw 2 cards from different available schools',
  OBSERVATORY_STANDARD:'Draw 1 quest', OBSERVATORY_REBUILT:'Each other mage loses 1 VP',
  SANCTUARY_STANDARD:'Draw 1 quest', SANCTUARY_REBUILT:'Heal yourself for 3, then heal any model for 3',
- FORGE_STANDARD:'Place 1 instability in a room within range 1', FORGE_REBUILT:'Move 1, attack, move 1, attack, move 1, move 1',
+ FORGE_STANDARD:'Place 1 instability in a room within range 1', FORGE_REBUILT:'Move 1, move 1, attack, move 1, move 1',
  GARDEN_STANDARD:'Place 1 instability in a room within range 1', GARDEN_REBUILT:'Heal yourself for 3, then heal any model for 3',
  TREASURE_STANDARD:'Place 1 instability in a room within range 1', TREASURE_REBUILT:'Gain 2 VP and draw an event',
  ORACLE_STANDARD:'Draw 1 random card from your discard', ORACLE_REBUILT:'Shuffle your discard into your grimoire and choose a card to draw',
@@ -2331,8 +2331,8 @@ function roomActivationProblem(s:GameState,p:Player,targetRoomId?:string):string
   throw error;
  }
 }
-function activateRoom(s:GameState,p:Player,targetRoomId?:string) {
- activateRoomBody(s,p,targetRoomId);
+function activateRoom(s:GameState,p:Player,targetRoomId?:string,interactive=false) {
+ activateRoomBody(s,p,targetRoomId,undefined,interactive);
 }
 function chooseRoomTarget(s:GameState,p:Player,origin:Room,range:number,prompt:string):Room|undefined {
  const options=s.board.rooms.filter(candidate=>!candidate.startingFor&&Math.min(...candidate.tiles.flatMap(h=>origin.tiles.map(g=>hexDistance(h,g))))<=range);
@@ -2442,21 +2442,70 @@ function summonRoomEvocation(s:GameState,p:Player,kind:EvocationKind,room:Room,e
  if(evocation)s.log.push(`${p.name} summons ${evocation.name} in ${room.name}.`);
  return evocation;
 }
+// Rebuilt Forge: move 1, move 1, optional attack, move 1, move 1.
+const FORGE_STEPS:Array<['move'|'attack',string]>=[['move','Forge move 1'],['move','Forge move 2'],['attack','Forge attack'],['move','Forge move 3'],['move','Forge move 4']];
+export function forgeDestinations(s:GameState,p:Player):Hex[] {
+ return s.board.tiles.filter(tile=>areAdjacent(p.wizard.position,tile)&&!s.board.rooms.some(candidate=>candidate.startingFor&&inRoomPosition(candidate,tile)));
+}
+export function forgeAttackTargets(s:GameState,p:Player):Array<{id:string;label:string}> {
+ return [
+  ...s.players.filter(target=>target.id!==p.id&&target.wizard.alive&&hexKey(target.wizard.position)===hexKey(p.wizard.position)).map(target=>({id:target.id,label:target.name})),
+  ...s.evocations.filter(target=>target.playerId!==p.id&&hexKey(target.position)===hexKey(p.wizard.position)).map(target=>({id:target.id,label:`${target.name} #${target.number??1}`})),
+ ];
+}
+function forgeAttack(s:GameState,p:Player,targetId:string) {
+ damageRoomModel(s,p,targetId,p.wizard.attack);
+ modelEvent(s,'MAGE_ATTACK',snapshot(s,targetId)!,snapshot(s,p.id)!,roomAt(s,p.wizard.position)?.id);
+}
+function forgeCompletion(s:GameState,p:Player,room:Room) {
+ const actor=snapshot(s,p.id)!;
+ atMomentEnd(s,()=>{
+  if(room.color)progressTriggeredQuests(s,p,{event:'ROOM_EFFECT',roomColor:room.color});
+  if(room.color==='amber'||room.color==='emerald')progressJinx(s,p,'WEAKNESS');
+  modelEvent(s,'ROOM_ACTIVATED',actor,actor,room.id);
+ });
+}
+/**
+ * Skips steps that cannot be played (no space to move into, nothing to attack) and, once every step is done,
+ * completes the room effect. Returns true when the Forge is over; the caller then continues the turn.
+ */
+function advanceForge(s:GameState,p:Player):boolean {
+ const a=s.activation!,forge=a.forge;
+ if(!forge)return true;
+ while(forge.index<forge.steps.length) {
+  const kind=forge.steps[forge.index];
+  if(kind==='move'?forgeDestinations(s,p).length:forgeAttackTargets(s,p).length)return false;
+  s.log.push(`${FORGE_STEPS[forge.index]?.[1]??'Forge step'}: ${kind==='move'?'no space to move into':'nothing to attack'}; skipped.`);
+  forge.index++;
+ }
+ delete a.forge;
+ forgeCompletion(s,p,getRoom(s,forge.roomId));
+ return true;
+}
+/** One interactive Forge step: its own Moment, so reactions and defeats settle before the next step. */
+function runForgeStep(s:GameState,p:Player,run:()=>void) {
+ const forge=s.activation!.forge!;
+ const label=FORGE_STEPS[forge.index][1];
+ forge.index++;
+ resolveEffect(s,undefined,[{label:`${getRoom(s,forge.roomId).name} · ${label}: `,text:'',run,settle:true}]);
+}
+// What the turn does once an interactive Forge is over (or was never needed).
+function continueAfterForge(s:GameState) {
+ const a=s.activation;if(!a||a.forge||a.exploring>0)return;
+ finishPhysicalEffects(s);
+}
 function roomSequenceMove(s:GameState,p:Player,label:string) {
- const destinations=s.board.tiles.filter(tile=>areAdjacent(p.wizard.position,tile)&&!s.board.rooms.some(candidate=>candidate.startingFor&&inRoomPosition(candidate,tile)));
+ const destinations=forgeDestinations(s,p);
  if(!destinations.length)return;
  const destination=destinations.length===1?destinations[0]:destinations.find(tile=>hexKey(tile)===askChoice(s,p.id,`forge-move|${p.id}|${label}`,`${label}: move one space.`,destinations.map(tile=>({id:hexKey(tile),label:roomAt(s,tile)?.name??hexKey(tile),...(roomAt(s,tile)?{roomId:roomAt(s,tile)!.id}:{})})))!);
  if(destination)moveModel(s,snapshot(s,p.id)!,destination);
 }
 function roomSequenceAttack(s:GameState,p:Player,label:string) {
- const targets=[
-  ...s.players.filter(target=>target.id!==p.id&&target.wizard.alive&&hexKey(target.wizard.position)===hexKey(p.wizard.position)).map(target=>({id:target.id,label:target.name})),
-  ...s.evocations.filter(target=>target.playerId!==p.id&&hexKey(target.position)===hexKey(p.wizard.position)).map(target=>({id:target.id,label:`${target.name} #${target.number??1}`})),
- ];
+ const targets=forgeAttackTargets(s,p);
  if(!targets.length)return;
- const id=targets.length===1?targets[0].id:askChoice(s,p.id,`forge-attack|${p.id}|${label}`,`${label}: choose a model to attack.`,targets)!;
- damageRoomModel(s,p,id,p.wizard.attack);
- modelEvent(s,'MAGE_ATTACK',snapshot(s,id)!,snapshot(s,p.id)!,roomAt(s,p.wizard.position)?.id);
+ // The attack is optional ("may attack"): declining skips it.
+ const id=askChoice(s,p.id,`forge-attack|${p.id}|${label}`,`${label}: choose a model to attack, or decline.`,targets,true);
+ if(id)forgeAttack(s,p,id);
 }
 function moveAllMagesToStarts(s:GameState) {
  for(const mage of s.players) {
@@ -2504,7 +2553,7 @@ function copyRoomEffect(s:GameState,p:Player,mirror:Room,position:Hex) {
  s.log.push(`${p.name} copies ${selected.name}'s ${selected.reconstructed?'rebuilt':'standard'} effect.`);
  activateRoomBody(s,p,undefined,{room:copied,position,allowUsedSpecial:true});
 }
-function activateRoomBody(s:GameState,p:Player,targetRoomId?:string,via?:{room:Room;position:Hex;allowUsedSpecial?:boolean}) {
+function activateRoomBody(s:GameState,p:Player,targetRoomId?:string,via?:{room:Room;position:Hex;allowUsedSpecial?:boolean},interactive=false) {
  const room=via?.room??s.board.rooms.find(r=>inRoom(p,r));
  const effect=room?getRoomEffect(room):null;
  assert(effect && !room!.startingFor,'No room effect in a starting room');
@@ -2716,9 +2765,12 @@ function activateRoomBody(s:GameState,p:Player,targetRoomId?:string,via?:{room:R
  modelEvent(s,'ROOM_ACTIVATED',actor,actor,room!.id);
  };
  const roomStep=(label:string,run:()=>void):EffectStep=>({label:`${room!.name} · ${label}: `,text:'',run,settle:effect==='FORGE_REBUILT'});
- if(effect==='FORGE_REBUILT') {
-  const forge:Array<['move'|'attack',string]>=[['move','Forge move 1'],['move','Forge move 2'],['attack','Forge attack 1'],['move','Forge move 3'],['move','Forge move 4'],['attack','Forge attack 2']];
-  resolveEffect(s,undefined,forge.map(([kind,label])=>roomStep(label,()=>kind==='move'?roomSequenceMove(s,p,label):roomSequenceAttack(s,p,label))),()=>atMomentEnd(s,afterRoomEffect));
+ if(effect==='FORGE_REBUILT'&&interactive&&!via&&s.activation?.playerId===p.id) {
+  // The activating mage plays each step as its own command, so the board shows every result before the next.
+  s.activation.forge={roomId:room!.id,steps:FORGE_STEPS.map(([kind])=>kind),index:0};
+  advanceForge(s,p);
+ } else if(effect==='FORGE_REBUILT') {
+  resolveEffect(s,undefined,FORGE_STEPS.map(([kind,label])=>roomStep(label,()=>kind==='move'?roomSequenceMove(s,p,label):roomSequenceAttack(s,p,label))),()=>atMomentEnd(s,afterRoomEffect));
  } else if(effect==='MIRRORS_REBUILT') {
   resolveEffect(s,undefined,[{...roomStep('copy a room effect',()=>copyRoomEffect(s,p,room!,position)),unwrapped:true}],()=>atMomentEnd(s,afterRoomEffect));
  } else resolveEffect(s,undefined,[roomStep('room effect',()=>{applyRoomMoments();afterRoomEffect();})]);
@@ -2732,7 +2784,7 @@ function endExplore(s:GameState,p:Player,activate:boolean,targetRoomId?:string) 
   a.exploring=0;a.physicalAction.mainEffectUsed=true;finishPhysicalEffects(s);return;
  }
  a.exploring=0;
- if(activate){assert(!a.roomEffectUsed,'Room effect already used for this Explore');activateRoom(s,p,targetRoomId);a.roomEffectUsed=true;}
+ if(activate){assert(!a.roomEffectUsed,'Room effect already used for this Explore');activateRoom(s,p,targetRoomId,true);a.roomEffectUsed=true;}
  afterAction(s);
 }
 
@@ -2799,7 +2851,7 @@ export function mustLeaveCell(s:GameState,p:Player):boolean {
 
 export function canPlayerAct(s: GameState, p: Player): boolean {
  const a=s.activation?.playerId===p.id?s.activation:null;
- if(a?.physicalAction || a?.exploring)return true;
+ if(a?.physicalAction || a?.exploring || a?.forge)return true;
  if(p.passed)return false;
  if((a?.actionsUsed??0)>=turnActionLimit(s))return false;
  if(p.actionTokens>0)return true;
@@ -2986,7 +3038,7 @@ function startTendonMoves(s:GameState):boolean {
 
 function afterAction(s: GameState) {
  const a=s.activation;if(!a)return;
- if(s.evocationActivation || a.physicalAction || a.exploring>0) return;
+ if(s.evocationActivation || a.physicalAction || a.exploring>0 || a.forge) return;
  const p=getPlayer(s,a.playerId);
  // A free reward earned by the last paid action is still usable this turn.
  // Do not schedule extra quest-only turns: End turn retains its usual handoff.
@@ -3954,6 +4006,8 @@ function runAction(state: GameState, action: GameAction, answers: DecisionAnswer
  assert(!('dummy' in action) || action.type==='CAST_SPELL' || action.type==='CAST_POWERFUL_SPELL','Dummy targeting is only available for spell cards');
  assert(!('side' in action),'A spell’s side is chosen during Preparation, not when casting');
  const p=getPlayer(s,action.playerId);
+ // A rebuilt Forge in progress is played to its end before anything else happens.
+ if(s.activation?.forge)assert(['FORGE_MOVE','FORGE_ATTACK','FORGE_SKIP','SET_EVOCATION_AUTO'].includes(action.type),'Finish the Forge effect first: move, attack or skip');
  // Sandbox mages never run out of physical tokens or cubes.
  if(s.sandbox)for(const mage of s.players){mage.actionTokens=SANDBOX_TOKENS;mage.cubes.available=Math.max(mage.cubes.available,25);}
  assert(!s.sandbox||(action.type!=='END_ACTIVATION'&&action.type!=='PASS_ROUND'&&action.type!=='ADVANCE_PHASE'),'Turns and phases do not end in sandbox mode');
@@ -4242,7 +4296,36 @@ function runAction(state: GameState, action: GameAction, answers: DecisionAnswer
   case 'ACTIVATE_ROOM': {
    const {a}=requirePendingPhysical(s,p);assert(a.exploring===0,'Finish exploring first');
    assert(!a.roomEffectUsed,'Room effect already used for this physical action');
-   activateRoom(s,p,action.roomTargetId);a.roomEffectUsed=true;finishPhysicalEffects(s);break;
+   activateRoom(s,p,action.roomTargetId,true);a.roomEffectUsed=true;continueAfterForge(s);break;
+  }
+  case 'FORGE_MOVE': {
+   const a=requireActivation(s,p.id),forge=a.forge;
+   assert(forge,'No Forge effect is resolving');
+   assert(forge!.steps[forge!.index]==='move','The Forge asks for an attack now: attack or skip it');
+   const destination=forgeDestinations(s,p).find(tile=>hexKey(tile)===hexKey(action.destination));
+   assert(destination,'Move one adjacent space, never into a starting room');
+   runForgeStep(s,p,()=>moveModel(s,snapshot(s,p.id)!,destination!));
+   if(advanceForge(s,p))continueAfterForge(s);
+   break;
+  }
+  case 'FORGE_ATTACK': {
+   const a=requireActivation(s,p.id),forge=a.forge;
+   assert(forge,'No Forge effect is resolving');
+   assert(forge!.steps[forge!.index]==='attack','The Forge asks for a move now');
+   const target=forgeAttackTargets(s,p).find(candidate=>candidate.id===action.targetId);
+   assert(target,'Attack a model on your own space');
+   runForgeStep(s,p,()=>forgeAttack(s,p,target!.id));
+   if(advanceForge(s,p))continueAfterForge(s);
+   break;
+  }
+  case 'FORGE_SKIP': {
+   const a=requireActivation(s,p.id),forge=a.forge;
+   assert(forge,'No Forge effect is resolving');
+   assert(forge!.steps[forge!.index]==='attack','Only the Forge attack can be skipped');
+   s.log.push(`${p.name} declines the Forge attack.`);
+   forge!.index++;
+   if(advanceForge(s,p))continueAfterForge(s);
+   break;
   }
   case 'SKIP_PHYSICAL_EFFECTS': {
     const {a}=requirePendingPhysical(s,p);
@@ -4265,7 +4348,7 @@ function runAction(state: GameState, action: GameAction, answers: DecisionAnswer
     p.actionTokens--; a.actionsUsed++; a.exploring=speed;a.roomEffectUsed=false;
     const actor=snapshot(s,p.id)!;
     progressJinx(s,p,'SLOWNESS');
-    if(action.activateRoomAtStart){activateRoom(s,p,action.roomTargetId);a.roomEffectUsed=true;}
+    if(action.activateRoomAtStart){activateRoom(s,p,action.roomTargetId,true);a.roomEffectUsed=true;}
     if(!liveModel(s,actor))a.exploring=0;
     s.log.push(`${p.name} explores: up to ${speed} one-step moves.`);
     if(a.exploring===0)afterAction(s);break;

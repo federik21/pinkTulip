@@ -123,15 +123,22 @@ export type PreparationSlot = 1 | 2 | 3 | 'Quick';
 export async function assignPreparationCard(page: Page, card: Locator, slot: PreparationSlot) {
   const panel = page.locator('.preparation-panel');
   const destination = slot === 'Quick' ? 'Quick slot' : `slot ${slot}`;
-  const name = await card.locator('.spell-title').evaluate(element => element.lastChild?.textContent?.trim() ?? '');
-  await card.locator('.spell-light-side.spell-face-select').click();
+  const image = card.locator('.card-image img').first();
+  const name = await image.count()
+    ? (await image.getAttribute('alt'))!.replace(/ \(dark side\)$/, '')
+    : await card.locator('.spell-title').evaluate(element => element.lastChild?.textContent?.trim() ?? '');
+  await card.locator('.spell-image-select, .spell-light-side.spell-face-select').first().click();
   await expect(card).toHaveClass(/\bchosen\b/);
   await expect(panel.locator('.cards .spell.chosen')).toHaveCount(1);
   const button = panel.locator('.preparation-order').getByRole('button', { name: `Place in ${destination}`, exact: true });
   await expect(button).toBeEnabled();
   await button.click();
   await expect(panel.locator('.cards .spell.chosen')).toHaveCount(0);
-  await expect(button).toContainText(name);
+  if (await button.locator('.card-image img').count()) {
+    await expect(button.locator('.card-image img')).toHaveAttribute('alt', new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  } else {
+    await expect(button).toContainText(name);
+  }
   await expect(panel.locator('.preparation-slot-cards')).toHaveCount(0);
   await expect(card).toBeVisible();
   for (const label of ['slot 1', 'slot 2', 'slot 3', 'Quick slot']) {

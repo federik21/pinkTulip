@@ -13,7 +13,8 @@ const labels: Partial<Record<GameAction['type'], string>> = {
  EVOCATION_ATTACK: 'Evocation attack', END_EVOCATION: 'End evocation',
  BEGIN_PHYSICAL_ACTION: 'Begin physical action', PERFORM_MOVEMENT: 'Begin movement',
  ACTIVATE_ROOM: 'Activate room', SKIP_PHYSICAL_EFFECTS: 'Skip physical effects',
- INFLICT_ATTACK: 'Attack', EXPLORE: 'Explore', EXPLORE_STEP: 'Move mage',
+ INFLICT_ATTACK: 'Attack', FORGE_MOVE: 'Forge move', FORGE_ATTACK: 'Forge attack', FORGE_SKIP: 'Skip Forge attack',
+ EXPLORE: 'Explore', EXPLORE_STEP: 'Move mage',
  END_EXPLORE: 'End movement', DISCARD_EXIT: 'Discard to leave', PUNCH: 'Attack',
  CAST_SPELL: 'Cast spell', ACTIVATE_SPELL: 'Activate hidden spell', CAST_POWERFUL_SPELL: 'Cast forgotten spell',
 };

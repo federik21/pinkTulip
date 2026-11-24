@@ -594,7 +594,7 @@ test('history clears discard-exit choice; missing or false metadata never create
 });
 
 test('Black Rose score, first player and Black Rose game-over winner are public without extra mage rows',async ({page})=>{
- const game=fixtureState();game.blackRose={victoryPoints:35,kills:3};
+ const game=fixtureState();game.blackRose={victoryPoints:35,kills:3,trophies:[]};
  const wire=await mount(page,game);
  await expect(page.locator('.players-panel .player')).toHaveCount(2);
  await expect(page.locator('.black-rose-score')).toContainText('35 VP');

@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { applyAction, createGame, type Card, type GameAction, type GameState } from '../packages/game-engine/src/index';
 import { ActionHistory } from '../apps/server/src/action-history';
 import { publicState } from '../apps/server/src/public-state';
@@ -38,6 +38,27 @@ function preparationFixture() {
   game.players[0].hand.push(...['Arcane Bolt', 'Mending Light', 'Stolen Sigil', 'Threshold Snare', 'Thorn Retort'].map(name => take(game, name)));
   game.players[1].hand.push(take(game, 'Renewing Word'), take(game, "Mage's Due"));
   return applyAction(game, { type: 'PREPARE_CARDS', playerId: 'p2', preparedCardIds: game.players[1].hand.map(card => card.id) });
+}
+async function expectHandNames(cards: ReturnType<Page['locator']>, hand: Card[]) {
+  await expect(cards).toHaveCount(hand.length);
+  for (const [index, card] of hand.entries()) {
+    const item = cards.nth(index);
+    const image = item.locator('.card-image img').first();
+    if (await image.count()) await expect(image).toHaveAttribute('alt', new RegExp(`^${card.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+    else await expect(item.locator('.spell-title')).toContainText(card.name);
+  }
+}
+async function expectSlotCard(order: Locator, slot: 1 | 2 | 3 | 'Quick', card: Card | null) {
+  const destination = slot === 'Quick' ? 'Quick slot' : `slot ${slot}`;
+  const button = order.getByRole('button', { name: `Place in ${destination}`, exact: true });
+  const image = button.locator('.card-image img');
+  if (!card) {
+    await expect(image).toHaveCount(0);
+  } else if (await image.count()) {
+    await expect(image).toHaveAttribute('alt', new RegExp(`^${card.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  } else {
+    await expect(button).toContainText(card.name);
+  }
 }
 function expectPreparedResult(game: GameState, hand: Card[], slots: [Card | null, Card | null, Card | null, Card | null], ids: string[]) {
   const me = game.players[0], [slot1, slot2, slot3, rapid] = slots;
@@ -88,7 +109,7 @@ test.describe('Preparation on a short mobile screen', () => {
   test('slot destinations and Done stay reachable while selecting the last hand card', async ({ page }, info) => {
     const wire = await mount(page, preparationFixture());
     const panel = page.locator('.preparation-panel'), last = panel.locator('.cards .spell').last();
-    const selectableFace = last.locator('.spell-light-side');
+    const selectableFace = last.locator('.spell-image-select, .spell-light-side.spell-face-select').first();
     await selectableFace.scrollIntoViewIfNeeded();
     await selectableFace.evaluate(element => {
       const rect = element.getBoundingClientRect();
@@ -280,12 +301,11 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
         for (const destination of ['slot 1', 'slot 2', 'slot 3', 'Quick slot']) {
           await expect(panel.locator('.preparation-order').getByRole('button', { name: `Place in ${destination}`, exact: true })).toBeDisabled();
         }
-        await expect(confirm).toBeDisabled(); await cards.nth(0).locator('.spell-light-side').click(); await expect(confirm).toBeDisabled();
-        await cards.nth(1).locator('.spell-light-side').click(); await expect(confirm).toBeDisabled();
+        await expect(confirm).toBeDisabled(); await cards.nth(0).locator('.spell-image-select, .spell-light-side.spell-face-select').first().click(); await expect(confirm).toBeDisabled();
+        await cards.nth(1).locator('.spell-image-select, .spell-light-side.spell-face-select').first().click(); await expect(confirm).toBeDisabled();
         await expect(panel.locator('.cards .spell.chosen')).toHaveCount(1);
         await expect(cards.nth(1)).toHaveClass(/\bchosen\b/);
-        await expect(panel.locator('.preparation-order')).not.toContainText(hand[0].name);
-        await expect(panel.locator('.preparation-order')).not.toContainText(hand[1].name);
+        await expect(panel.locator('.preparation-order .card-image')).toHaveCount(0);
         expect(wire.commands).toEqual([]); expect(wire.state.players[0].hand).toEqual(hand);
         await panel.getByRole('button', { name: 'Reset selection', exact: true }).click();
         await expect(panel.locator('.spell.chosen')).toHaveCount(0); await expect(confirm).toBeDisabled();
@@ -293,7 +313,7 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
           await assignPreparationCard(page, cards.nth(index), slot);
           if (index === 0) await expect(confirm).toBeDisabled(); else await expect(confirm).toBeEnabled();
         }
-        await expect(cards.locator('strong')).toHaveText(hand.map(card => card.name));
+        await expectHandNames(cards, hand);
         await confirm.click(); await expect.poll(() => wire.commands.length).toBe(1);
         expect(wire.commands[0]).toEqual({ type: 'PREPARE_CARDS', playerId: 'p1', preparedCardIds: hand.slice(0, count).map(card => card.id) });
         await expect(page.locator('.phase-track .current span')).toHaveText('Action'); await dismissOverlay(page);
@@ -316,7 +336,7 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
       const panel = page.locator('.preparation-panel'), cards = panel.locator('.cards .spell');
       const done = panel.getByRole('button', { name: 'Done', exact: true });
       await assignPreparationCard(page, cards.nth(3), 'Quick'); await expect(done).toBeDisabled();
-      await cards.nth(1).locator('.spell-light-side').click(); await expect(done).toBeDisabled();
+      await cards.nth(1).locator('.spell-image-select, .spell-light-side.spell-face-select').first().click(); await expect(done).toBeDisabled();
       await expect(cards.nth(1)).toHaveClass(/\bchosen\b/);
       await panel.locator('.preparation-order').getByRole('button', { name: 'Place in slot 3', exact: true }).click();
       await expect(cards.nth(1).getByText(/^In slot 3(?:\s*·.*)?$/)).toBeVisible();
@@ -324,7 +344,7 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
       await expect(cards.filter({ hasText: 'In Quick slot' })).toHaveCount(1);
       await expect(done).toBeEnabled(); await expect(done).toHaveText('Done');
       // A third card is only pending, not a third placement or part of the payload.
-      await cards.nth(4).locator('.spell-light-side').click(); await expect(cards.nth(4)).toHaveClass(/\bchosen\b/);
+      await cards.nth(4).locator('.spell-image-select, .spell-light-side.spell-face-select').first().click(); await expect(cards.nth(4)).toHaveClass(/\bchosen\b/);
       const broadcast = structuredClone(wire.state); broadcast.log.push('Preparation selections remain local across a peer broadcast.');
       wire.update(broadcast);
       const chronicle = await openChronicle(page);
@@ -339,7 +359,7 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
       await expect(panel.locator('.preparation-order').getByRole('button', { name: 'Place in slot 1', exact: true })).toBeDisabled();
       const reconnected = structuredClone(disconnected); reconnected.players[1].connected = true; wire.update(reconnected);
       await expect(done).toBeEnabled(); await expect(cards.nth(4)).toHaveClass(/\bchosen\b/);
-      await expect(cards.locator('strong')).toHaveText(hand.map(card => card.name));
+      await expectHandNames(cards, hand);
       expect(wire.commands).toEqual([]); expect(wire.state.players[0].hand).toEqual(hand);
       expect(Object.values(wire.state.players[0].prepared)).toEqual([null, null, null, null]);
       await info.attach(`preparation-gap-${viewport.width}`, { body: await panel.screenshot({ path: info.outputPath('preparation-gap.png') }), contentType: 'image/png' });
@@ -358,8 +378,8 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
         await assignPreparationCard(page, cards.nth(index), slot);
       }
       await expect(done).toBeEnabled(); await expect(done).toHaveText('Done');
-      await expect(cards.locator('strong')).toHaveText(hand.map(card => card.name));
-      await cards.nth(4).locator('.spell-light-side').click(); await expect(cards.nth(4)).toHaveClass(/\bchosen\b/);
+      await expectHandNames(cards, hand);
+      await cards.nth(4).locator('.spell-image-select, .spell-light-side.spell-face-select').first().click(); await expect(cards.nth(4)).toHaveClass(/\bchosen\b/);
       await expect(done).toBeEnabled(); // Four placed plus a pending fifth still means four.
       expect(wire.commands).toEqual([]); expect(wire.state.players[0].hand).toEqual(hand);
       await info.attach(`preparation-order-${viewport.width}`, { body: await panel.screenshot({ path: info.outputPath('preparation-order.png') }), contentType: 'image/png' });
@@ -377,16 +397,19 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
       await assignPreparationCard(page, cards.nth(0), 'Quick'); await expect(done).toBeDisabled();
       await expect(cards.nth(0).getByText(/^In slot 1(?:\s*·.*)?$/)).toHaveCount(0);
       await expect(cards.nth(1).getByText(/^In (?:slot [123]|Quick slot)(?:\s*·.*)?$/)).toHaveCount(0);
-      await expect(order.getByText(hand[0].name, { exact: true })).toHaveCount(1);
-      await expect(order).not.toContainText(hand[1].name);
+      await expectSlotCard(order, 'Quick', hand[0]);
+      await expectSlotCard(order, 1, null);
+      await expectSlotCard(order, 2, null);
+      await expectSlotCard(order, 3, null);
       await assignPreparationCard(page, cards.nth(2), 3); await expect(done).toBeEnabled();
       await assignPreparationCard(page, cards.nth(3), 3); await expect(done).toBeEnabled();
       await expect(cards.nth(2).getByText(/^In slot 3(?:\s*·.*)?$/)).toHaveCount(0);
-      await expect(order).not.toContainText(hand[2].name);
+      await expectSlotCard(order, 3, hand[3]);
       await assignPreparationCard(page, cards.nth(3), 1); await expect(done).toBeEnabled();
       await expect(cards.nth(3).getByText(/^In slot 3(?:\s*·.*)?$/)).toHaveCount(0);
-      await expect(order.getByText(hand[3].name, { exact: true })).toHaveCount(1);
-      await expect(cards.locator('strong')).toHaveText(hand.map(card => card.name));
+      await expectSlotCard(order, 1, hand[3]);
+      await expectSlotCard(order, 3, null);
+      await expectHandNames(cards, hand);
       expect(wire.commands).toEqual([]); expect(wire.state.players[0].hand).toEqual(hand);
       await done.click(); await expect.poll(() => wire.commands.length).toBe(1);
       expect(wire.commands[0]).toEqual({ type: 'PREPARE_CARDS', playerId: 'p1', preparedCardIds: [hand[3].id], rapidCardId: hand[0].id });
@@ -405,13 +428,13 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
         await expect(cards.getByText(new RegExp(`^In ${destination}(?:\\s*·.*)?$`))).toHaveCount(0);
         if (enabled) await expect(done).toBeEnabled(); else await expect(done).toBeDisabled();
       }
-      await cards.nth(4).locator('.spell-light-side').click(); await expect(done).toBeDisabled();
+      await cards.nth(4).locator('.spell-image-select, .spell-light-side.spell-face-select').first().click(); await expect(done).toBeDisabled();
       await expect(cards.nth(4)).toHaveClass(/\bchosen\b/);
       await panel.getByRole('button', { name: 'Reset selection', exact: true }).click();
       await expect(panel.locator('.cards .spell.chosen')).toHaveCount(0);
       await expect(cards.getByText(/^In (?:slot [123]|Quick slot)(?:\s*·.*)?$/)).toHaveCount(0);
       await expect(order.getByRole('button', { name: /^Remove from / })).toHaveCount(0);
-      for (const card of hand) await expect(order).not.toContainText(card.name);
+      for (const slot of [1, 2, 3, 'Quick'] as const) await expectSlotCard(order, slot, null);
       for (const destination of ['slot 1', 'slot 2', 'slot 3', 'Quick slot']) {
         await expect(order.getByRole('button', { name: `Place in ${destination}`, exact: true })).toBeDisabled();
       }
@@ -428,7 +451,7 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
       await third.focus(); await page.keyboard.press('Enter');
       await expect(cards.nth(0).getByText(/^In slot 3(?:\s*·.*)?$/)).toBeVisible();
       await expect(panel.locator('.cards .spell.chosen')).toHaveCount(0); await expect(done).toBeEnabled();
-      await expect(cards.locator('strong')).toHaveText(hand.map(card => card.name));
+      await expectHandNames(cards, hand);
       expect(wire.commands).toEqual([]); expect(wire.state.players[0].hand).toEqual(hand);
       await info.attach(`preparation-keyboard-${viewport.width}`, { body: await panel.screenshot({ path: info.outputPath('preparation-keyboard.png') }), contentType: 'image/png' });
       await done.focus(); await page.keyboard.press('Enter'); await expect.poll(() => wire.commands.length).toBe(1);

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { GameAction, GameState, Player, ROOM_EFFECT_LABELS, CENTRAL_ROOM_DISCARD_COST, getCentralDiscardOptions, getDiscardMoveCards, getMageMovement, getRoomEffect, hexDistance, hexKey, isInStartingRoom, mustLeaveCell, roomEffectNeedsTarget } from '@brw/game-engine';
+import { GameAction, GameState, Player, ROOM_EFFECT_LABELS, CENTRAL_ROOM_DISCARD_COST, forgeAttackTargets, getCentralDiscardOptions, getDiscardMoveCards, getMageMovement, getRoomEffect, hexDistance, hexKey, isInStartingRoom, mustLeaveCell, roomEffectNeedsTarget } from '@brw/game-engine';
 import { targetModels } from './EvocationsPanel';
 
 type Props = {
@@ -21,6 +21,19 @@ export function physicalContext(game:GameState,me:Player,effectTargetId:string) 
  const targetValid=!effectTargetId||effectTargets.some(r=>r.id===effectTargetId);
  const activateRoom=(playerId:string):GameAction=>({type:'ACTIVATE_ROOM',playerId,...(roomEffectNeedsTarget(currentEffect)&&effectTargetId?{roomTargetId:effectTargetId}:{})});
  return {currentRoom,currentEffect,inStart,targets,effectTargets,roomAvailable,targetValid,activateRoom};
+}
+
+/** The rebuilt Forge, one step at a time: moves are picked on the map, the attack is offered here. */
+export function ForgeBannerActions({game,me,pending,send}:Pick<Props,'game'|'me'|'pending'|'send'>) {
+ const forge=game.activation?.forge;
+ if(!forge)return null;
+ const kind=forge.steps[forge.index];
+ const targets=kind==='attack'?forgeAttackTargets(game,me):[];
+ return <div className="physical-shortcuts forge-shortcuts" role="group" aria-label="Forge effect" data-forge-step={forge.index+1} data-forge-kind={kind}>
+  <span className="forge-status" role="status"><strong>Forge · step {forge.index+1} of {forge.steps.length}</strong> {kind==='move'?'Click a highlighted room to move 1 space.':'You may attack a model on your space.'}</span>
+  {kind==='attack'&&<>{targets.map(t=><button type="button" className="primary" key={t.id} disabled={pending} title={`Inflict ${me.wizard.attack} damage on ${t.label}`} onClick={()=>send({type:'FORGE_ATTACK',playerId:me.id,targetId:t.id})}>Attack {t.label}</button>)}
+   <button type="button" disabled={pending} onClick={()=>send({type:'FORGE_SKIP',playerId:me.id})}>Skip attack</button></>}
+ </div>;
 }
 
 /** Top-banner shortcuts that complete the chosen physical action without opening the dashboard. */
@@ -55,8 +68,9 @@ export function PhysicalActionsPanel({game,me,enabled,pending,exitCardId,setExit
  const begin=(kind:'EXPLORE'|'ATTACK')=>{
   clearSpell();setExitCardId('');send({type:'BEGIN_PHYSICAL_ACTION',playerId:me.id,kind});
  };
- return <section className="actions-panel"><span className="eyebrow">{myTurn?'Your turn':'Waiting'}</span><h2>{myTurn?(physical?`${physical.kind==='EXPLORE'?'Explore':'Attack'} effects`:'Choose a physical action'):`${game.players.find(p=>p.id===game.currentPlayerId)?.name??'Other mage'} is acting`}</h2>
-  {myTurn&&<>
+ return <section className="actions-panel"><span className="eyebrow">{myTurn?'Your turn':'Waiting'}</span><h2>{myTurn?(active?.forge?'Forge effect':physical?`${physical.kind==='EXPLORE'?'Explore':'Attack'} effects`:'Choose a physical action'):`${game.players.find(p=>p.id===game.currentPlayerId)?.name??'Other mage'} is acting`}</h2>
+  {myTurn&&active?.forge&&<><ForgeBannerActions game={game} me={me} pending={pending} send={send}/><p className="hint">The rebuilt Forge: move 1, move 1, attack (optional), move 1, move 1. Each step happens on the map before the next begins.</p></>}
+  {myTurn&&!active?.forge&&<>
     {mustLeaveCell(game,me)&&<p className="notice">Your last action must move your mage out of the cell. Explore or discard a card to move; you cannot finish Explore without leaving.</p>}
    {!physical?<>
     <div className="action-choices"><button className="primary" disabled={!canBegin} onClick={()=>begin('EXPLORE')}>Explore<small>1 token · movement + room effect</small></button><button disabled={!canBegin||inStart} onClick={()=>begin('ATTACK')}>Attack<small>1 token · attack + room effect</small></button></div>

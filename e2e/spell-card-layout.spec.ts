@@ -1,144 +1,153 @@
 import { expect, test } from '@playwright/test';
-import { createGame, getMainMoments, isUnstable } from '../packages/game-engine/src';
+import { applyAction, createGame, type Card, type GameAction, type GameState } from '../packages/game-engine/src';
 import { assignPreparationCard, selectSpells } from './layout-ui';
 
-for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
-  test(`spell card face layout at ${viewport.width}px`, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, route => route.abort());
+function takeDistinctCards(game: GameState, count: number): Card[] {
+  const taken: Card[] = [];
+  const names = new Set<string>();
+  for (const deck of game.library) {
+    for (let index = 0; index < deck.cards.length && taken.length < count;) {
+      const card = deck.cards[index];
+      if (card.lightOnly || names.has(card.name)) { index++; continue; }
+      names.add(card.name);
+      taken.push(deck.cards.splice(index, 1)[0]);
+    }
+    if (taken.length === count) break;
+  }
+  expect(taken).toHaveLength(count);
+  return taken;
+}
 
-    const game = createGame(2);
-    game.gameId = 'spell-card-layout';
-    game.phase = 'STUDY';
-    game.currentPlayerId = null;
-    game.activation = null;
-    game.players.forEach(player => { player.connected = true; });
-    const deck = game.library.find(school => school.cards.some(card => isUnstable(card) && !!card.rulesText && getMainMoments(card).length > 0));
-    expect(deck, 'The fixture needs an unstable spell with printed card text').toBeDefined();
-    const index = deck!.cards.findIndex(card => isUnstable(card) && !!card.rulesText && getMainMoments(card).length > 0);
-    const card = deck!.cards.splice(index, 1)[0];
-    game.players[0].hand = [card];
-    game.players[0].studyDrawn = true;
-    game.players[0].studyCardIds = [card.id];
-
-    await page.routeWebSocket('**', route => {
-      route.onMessage(data => {
-        if (JSON.parse(String(data)).type === 'CREATE_ROOM') {
-          route.send(JSON.stringify({ type: 'WELCOME', playerId: game.players[0].id, roomId: game.gameId }));
-          route.send(JSON.stringify({ type: 'STATE', state: game }));
-        }
-      });
+async function mount(page: import('@playwright/test').Page, initial: GameState) {
+  let game = structuredClone(initial);
+  let socket: import('@playwright/test').WebSocketRoute | undefined;
+  const actions: GameAction[] = [];
+  await page.routeWebSocket('**', route => {
+    socket = route;
+    route.onMessage(data => {
+      const message = JSON.parse(String(data));
+      if (message.type === 'CREATE_ROOM') {
+        route.send(JSON.stringify({ type: 'WELCOME', playerId: game.players[0].id, roomId: game.gameId }));
+        route.send(JSON.stringify({ type: 'STATE', state: game }));
+      } else if (message.action) {
+        actions.push(message.action);
+        game = applyAction(game, message.action);
+        route.send(JSON.stringify({ type: 'STATE', state: game }));
+        route.send(JSON.stringify({ type: 'ACTION_APPLIED', requestId: message.requestId }));
+      }
     });
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Online play', exact: true }).click();
-    await page.getByRole('button', { name: 'Create room', exact: true }).click();
-    const spell = page.locator('.phase-panel .spell').filter({ hasText: card.name });
-    await expect(spell).toBeVisible();
-    await expect(spell.locator('.spell-title')).toContainText(card.name);
-    await expect(spell.locator('.spell-title .spell-rune .school-icon')).toBeVisible();
-    await expect(spell.locator('.spell-light-side')).toBeVisible();
-    await expect(spell.locator('.spell-dark-side')).toBeVisible();
-    await expect(spell.locator('.spell-light-side .spell-meta-line .spell-type-icon')).toBeVisible();
-    await expect(spell.locator('.spell-light-side .spell-meta-line')).toContainText(`Range ${card.range === Number.POSITIVE_INFINITY ? '∞' : card.range}`);
-    await expect(spell.locator('.spell-light-side .spell-meta-line')).toContainText('Target:');
-    await expect(spell.locator('.spell-instability-note')).toHaveCount(1);
-    const titleBottom = await spell.locator('.spell-title').evaluate(title => title.getBoundingClientRect().bottom);
-    const instabilityTop = await spell.locator('.spell-instability-note').evaluate(note => note.getBoundingClientRect().top);
-    expect(titleBottom).toBeLessThanOrEqual(instabilityTop);
-    await expect(spell.locator('.spell-light-side .spell-effects')).toBeVisible();
-    await expect(spell.locator('.spell-dark-side .spell-meta-line')).toBeVisible();
-    if (card.rulesText) await expect(spell.locator('.spell-light-side .spell-rules')).toHaveText(card.rulesText);
-
-    const boxes = await spell.evaluate(element => {
-      const selectors = ['.spell-title', '.spell-instability-note', '.spell-light-side', '.spell-dark-side'];
-      return selectors.map(selector => {
-        const rect = element.querySelector(selector)!.getBoundingClientRect();
-        return { top: rect.top, bottom: rect.bottom, width: rect.width };
-      });
-    });
-    expect(boxes.every(box => box.width > 0)).toBe(true);
-    expect(boxes[0].bottom).toBeLessThan(boxes[1].top + 1);
-    expect(boxes[1].bottom).toBeLessThan(boxes[2].top + 1);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Online play', exact: true }).click();
+  await page.getByRole('button', { name: 'Create room', exact: true }).click();
+  const overlay = page.locator('.phase-overlay');
+  if (await overlay.isVisible()) await overlay.click();
+  await expect(overlay).toBeHidden();
+  return {
+    actions,
+    update(state: GameState) {
+      game = structuredClone(state);
+      expect(socket).toBeDefined();
+      socket!.send(JSON.stringify({ type: 'STATE', state: game }));
+    },
+  };
 }
 
 for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
-  test(`face selection stays inside the card and casting shows only that face at ${viewport.width}px`, async ({ page }) => {
+  test(`study card scans rotate without changing the two-new discard selection at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     const game = createGame(2);
-    game.gameId = 'spell-face-selection';
-    game.phase = 'PREPARATION';
-    game.currentPlayerId = null;
-    game.activation = null;
+    game.gameId = `study-card-rotation-${viewport.width}`;
+    game.phase = 'STUDY'; game.currentPlayerId = null; game.activation = null;
     game.players.forEach(player => { player.connected = true; });
     const me = game.players[0];
-    const deck = game.library[0];
-    const darkCard = deck.cards.shift()!;
-    const lightIndex = deck.cards.findIndex(card => getMainMoments(card).length > 0);
-    expect(lightIndex, 'The fixture needs an effect-bearing light face').toBeGreaterThanOrEqual(0);
-    const lightCard = deck.cards.splice(lightIndex, 1)[0];
-    me.hand = [darkCard, lightCard];
+    const hand = takeDistinctCards(game, 6);
+    me.hand = hand; me.studyDrawn = true; me.studyCardIds = hand.slice(2).map(card => card.id);
 
-    let publish = (_state: typeof game) => {};
-    await page.routeWebSocket('**', route => {
-      publish = state => route.send(JSON.stringify({ type: 'STATE', state }));
-      route.onMessage(data => {
-        if (JSON.parse(String(data)).type === 'CREATE_ROOM') {
-          route.send(JSON.stringify({ type: 'WELCOME', playerId: me.id, roomId: game.gameId }));
-          publish(game);
-        }
-      });
-    });
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Online play', exact: true }).click();
-    await page.getByRole('button', { name: 'Create room', exact: true }).click();
-    const phaseOverlay = page.locator('.phase-overlay');
-    if (await phaseOverlay.isVisible()) { await expect(phaseOverlay).toBeVisible(); await phaseOverlay.click(); await expect(phaseOverlay).toBeHidden(); }
-
-    const darkChoice = page.locator('.preparation-panel .spell').filter({ hasText: darkCard.name });
-    expect(await darkChoice.evaluate(element => element.tagName)).toBe('ARTICLE');
-    await expect(darkChoice.locator('.spell-face-select')).toHaveCount(2);
-    await darkChoice.getByRole('button', { name: `Choose dark face of ${darkCard.name}` }).click();
-    await expect(darkChoice.locator('.spell-dark-side')).toHaveAttribute('data-selected', 'true');
-    await expect(darkChoice.getByRole('button', { name: `Choose dark face of ${darkCard.name}` })).toHaveAttribute('aria-pressed', 'true');
-    await expect(darkChoice.locator('.spell-dark-side')).toHaveCSS('border-color', 'rgb(118, 207, 145)');
-    await expect(darkChoice.locator('.spell-light-side .eyebrow, .spell-dark-side .eyebrow')).toHaveCount(0);
-
-    const lightChoice = page.locator('.preparation-panel .spell').filter({ hasText: lightCard.name });
-    await expect(lightChoice.getByRole('button', { name: `Choose light face of ${lightCard.name}` })).toHaveAttribute('aria-pressed', 'true');
-    await darkChoice.locator('.spell-dark-side').click();
-    await page.getByRole('button', { name: 'Place in slot 1' }).click();
-    await assignPreparationCard(page, lightChoice, 2);
-    await expect(page.locator('.preparation-order').getByRole('button', { name: /Place in slot 1/ })).toContainText(darkCard.name);
-    await expect(page.locator('.preparation-order').getByRole('button', { name: /Place in slot 2/ })).toContainText(lightCard.name);
-    await expect(page.locator('.preparation-slot-cards')).toHaveCount(0);
-    await expect(darkChoice).toBeVisible();
-    await expect(lightChoice).toBeVisible();
-
-    me.hand = [];
-    me.preparationDone = true;
-    me.prepared.slot1 = { card: darkCard, used: false, side: 'DARK' };
-    me.prepared.slot2 = { card: lightCard, used: false };
-    game.phase = 'ACTION';
-    game.currentPlayerId = me.id;
-    game.activation = { playerId: me.id, actionsUsed: 0, exploring: 0, sequencedSpellUsed: false,
-      spellsCast: 0, discardedExit: false, roomEffectUsed: false, physicalAction: null };
-    publish(game);
-    if (await phaseOverlay.isVisible()) { await expect(phaseOverlay).toBeVisible(); await phaseOverlay.click(); await expect(phaseOverlay).toBeHidden(); }
-    await selectSpells(page);
-
-    const castDark = page.locator('.prepared .spell').filter({ hasText: darkCard.name });
-    await expect(castDark.locator('.spell-dark-side')).toBeVisible();
-    await expect(castDark.locator('.spell-light-side')).toHaveCount(0);
-    await expect(castDark.locator('.spell-face-select')).toHaveCount(0);
-    if (darkCard.darkSide?.element) {
-      await expect(castDark.locator('.spell-dark-side .spell-element')).toHaveAttribute('data-element', darkCard.darkSide.element);
-    } else {
-      await expect(castDark.locator('.spell-dark-side .spell-element')).toHaveCount(0);
+    const wire = await mount(page, game);
+    const choices = page.locator('.phase-panel .spell');
+    await expect(choices).toHaveCount(hand.length);
+    for (const [index, card] of hand.entries()) {
+      await expect(choices.nth(index).locator('.card-image img')).toHaveAttribute('alt', card.name);
+      await expect(choices.nth(index).locator('.card-image')).toBeVisible();
     }
-    const castLight = page.locator('.prepared .spell').filter({ hasText: lightCard.name });
-    await expect(castLight.locator('.spell-light-side')).toBeVisible();
-    await expect(castLight.locator('.spell-dark-side')).toHaveCount(0);
+
+    const eligible = hand.slice(2);
+    const rotatableIndex = hand.findIndex(card => card.id === eligible.find(candidate => !candidate.lightOnly)?.id);
+    expect(rotatableIndex).toBeGreaterThanOrEqual(2);
+    const rotateChoice = choices.nth(rotatableIndex);
+    const rotate = rotateChoice.locator('.spell-rotate');
+    await expect(rotate).toBeEnabled();
+    await expect(rotateChoice).not.toHaveClass(/\bchosen\b/);
+    await rotate.click();
+    await expect(rotate).toHaveAttribute('aria-pressed', 'true');
+    await expect(rotateChoice.locator('.card-image')).toHaveClass(/\bis-dark\b/);
+    await expect(rotateChoice.locator('.card-image img')).toHaveAttribute('alt', `${hand[rotatableIndex].name} (dark side)`);
+    await expect(rotateChoice).not.toHaveClass(/\bchosen\b/);
+
+    await rotateChoice.locator('.spell-image-select').click();
+    await expect(rotateChoice).toHaveClass(/\bchosen\b/);
+    const otherEligibleIndex = hand.findIndex((card, index) => index >= 2 && index !== rotatableIndex);
+    await choices.nth(otherEligibleIndex).locator('.spell-image-select').click();
+    await expect(choices.nth(otherEligibleIndex)).toHaveClass(/\bchosen\b/);
+    await expect(page.getByRole('button', { name: 'Discard selected (2/2)', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Discard selected (2/2)', exact: true }).click();
+    await expect.poll(() => wire.actions.length).toBe(1);
+    expect(wire.actions[0]).toEqual({ type: 'DISCARD_STUDY', playerId: me.id, cardIds: [hand[rotatableIndex].id, hand[otherEligibleIndex].id] });
   });
 }
+
+test('prepared and played scan cards show only the selected half, oriented to the selected side', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const game = createGame(2);
+  game.gameId = 'card-image-halves'; game.phase = 'PREPARATION'; game.currentPlayerId = null; game.activation = null;
+  game.players.forEach(player => { player.connected = true; });
+  const me = game.players[0];
+  const [darkCard, lightCard] = takeDistinctCards(game, 2);
+  me.hand = [darkCard, lightCard];
+  const wire = await mount(page, game);
+  const choices = page.locator('.preparation-panel .cards .spell');
+  await expect(choices).toHaveCount(2);
+
+  const darkChoice = choices.nth(0);
+  await darkChoice.locator('.spell-rotate').click();
+  await expect(darkChoice.locator('.card-image')).toHaveClass(/\bis-dark\b/);
+  await assignPreparationCard(page, darkChoice, 1);
+  await assignPreparationCard(page, choices.nth(1), 2);
+
+  const slots = page.locator('.preparation-order .preparation-destination');
+  const darkSlot = slots.nth(0).locator('.card-image');
+  const lightSlot = slots.nth(1).locator('.card-image');
+  await expect(darkSlot).toHaveClass(/\bis-half\b/);
+  await expect(darkSlot).toHaveClass(/\bis-dark\b/);
+  await expect(lightSlot).toHaveClass(/\bis-half\b/);
+  await expect(lightSlot).not.toHaveClass(/\bis-dark\b/);
+  const halfRatio = await darkSlot.evaluate(element => {
+    const { width, height } = element.getBoundingClientRect();
+    return height / width;
+  });
+  expect(halfRatio).toBeCloseTo(516 / 744, 1);
+
+  me.hand = [];
+  me.preparationDone = true;
+  me.prepared.slot1 = { card: darkCard, used: false, side: 'DARK' };
+  me.prepared.slot2 = { card: lightCard, used: false };
+  game.phase = 'ACTION'; game.currentPlayerId = me.id;
+  game.activation = { playerId: me.id, actionsUsed: 0, exploring: 0, sequencedSpellUsed: false,
+    spellsCast: 0, discardedExit: false, roomEffectUsed: false, physicalAction: null };
+  game.turnRecapDraft = { playerId: game.players[1].id, logStart: 0, cards: [
+    { at: 1, role: 'CAST', ownerId: game.players[1].id, card: darkCard, side: 'DARK' },
+  ] };
+  wire.update(game);
+  const overlay = page.locator('.phase-overlay');
+  if (await overlay.isVisible()) await overlay.click();
+  await selectSpells(page);
+  const prepared = page.locator('.prepared .spell');
+  await expect(prepared).toHaveCount(2);
+  await expect(prepared.nth(0).locator('.card-image')).toHaveClass(/\bis-half\b/);
+  await expect(prepared.nth(0).locator('.card-image')).toHaveClass(/\bis-dark\b/);
+  await expect(prepared.nth(1).locator('.card-image')).toHaveClass(/\bis-half\b/);
+  await expect(prepared.nth(1).locator('.card-image')).not.toHaveClass(/\bis-dark\b/);
+  await expect(page.locator('.map-played-card .card-image')).toHaveClass(/\bis-half\b/);
+  await expect(page.locator('.map-played-card .card-image')).toHaveClass(/\bis-dark\b/);
+});

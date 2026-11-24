@@ -310,8 +310,10 @@ export type Room = {
 };
 export type Board = { tiles: Hex[]; rooms: Room[] };
 export type PhysicalAction = { kind: 'EXPLORE' | 'ATTACK'; mainEffectUsed: boolean; movementStarted: boolean };
+// A rebuilt Forge resolving one step per action, so the board shows each result before the next step.
+export type ForgeSequence = { roomId: RoomId; steps: Array<'move' | 'attack'>; index: number };
 // actionsUsed counts every turn action, including spells and discard-to-move.
-export type Activation = { playerId: PlayerId; actionsUsed: number; exploring: number; sequencedSpellUsed: boolean; spellsCast: number; discardedExit: boolean; roomEffectUsed: boolean; physicalAction?: PhysicalAction | null; mustExitCell?: boolean };
+export type Activation = { playerId: PlayerId; actionsUsed: number; exploring: number; sequencedSpellUsed: boolean; spellsCast: number; discardedExit: boolean; roomEffectUsed: boolean; physicalAction?: PhysicalAction | null; mustExitCell?: boolean; forge?: ForgeSequence };
 export type TurnRecapCard = { at: number; role: 'CAST' | 'DISCARDED' | 'TRIGGERED'; ownerId: PlayerId; card: Card; side?: SpellSide; trigger?: TriggerEvent };
 // `lines` is the public log of one Action-phase turn; each card is shown after line `at - 1`.
 // Only publicly revealed cards are recorded: a hidden Trap/Protection appears once it triggers.
@@ -397,6 +399,9 @@ export type GameAction =
  | { type: 'ACTIVATE_ROOM'; playerId: PlayerId; roomTargetId?: RoomId }
  | { type: 'SKIP_PHYSICAL_EFFECTS'; playerId: PlayerId }
  | { type: 'INFLICT_ATTACK'; playerId: PlayerId; targetId: string }
+ | { type: 'FORGE_MOVE'; playerId: PlayerId; destination: Hex }
+ | { type: 'FORGE_ATTACK'; playerId: PlayerId; targetId: string }
+ | { type: 'FORGE_SKIP'; playerId: PlayerId }
  | { type: 'EXPLORE'; playerId: PlayerId; activateRoomAtStart?: boolean; roomTargetId?: RoomId }
  | { type: 'EXPLORE_STEP'; playerId: PlayerId; destination: Hex; activateRoomAtEnd?: boolean; roomTargetId?: RoomId }
  | { type: 'END_EXPLORE'; playerId: PlayerId; activateRoomAtEnd?: boolean; roomTargetId?: RoomId }
