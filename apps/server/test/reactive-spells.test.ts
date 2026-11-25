@@ -117,7 +117,7 @@ function privacy(game: GameState, history: ActionHistory) {
     expect(p).not.toHaveProperty('studyCardIds');
     expect(p.quest).toBeNull(); expect(p.additionalQuests).toEqual([]);
     for (const slot of ['rapid', 'slot1', 'slot2', 'slot3'] as const) expect(p.prepared[slot]).toEqual(
-     actual.prepared[slot] ? { card:hidden(0), used:actual.prepared[slot]!.used } : null);
+     actual.prepared[slot] ? { card:{ ...hidden(0), ...(actual.prepared[slot]!.used && (actual.prepared[slot]!.side === 'DARK' ? actual.prepared[slot]!.card.darkSide?.element : actual.prepared[slot]!.card.element) ? { element:actual.prepared[slot]!.side === 'DARK' ? actual.prepared[slot]!.card.darkSide?.element : actual.prepared[slot]!.card.element } : {}) }, used:actual.prepared[slot]!.used, ...(actual.prepared[slot]!.side ? { side:actual.prepared[slot]!.side } : {}) } : null);
    }
   }
   for (const key of ['before', 'after', 'snapshots', 'undoStack', 'redoStack']) expect(json).not.toContain(`"${key}":`);

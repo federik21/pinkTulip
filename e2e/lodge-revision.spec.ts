@@ -169,7 +169,7 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
       await expect(page.getByRole('region', { name: /More|Quick reference/ })).toHaveCount(0);
       await selectSpells(page); await page.locator('.prepared .spell').click();
       await selectSpells(page);
-      await expect(page.locator('#controls-panel-spells .powerful-panel')).toBeVisible();
+      await expect(page.locator('#controls-panel-actions .powerful-panel')).toBeVisible();
       await expect(page.locator('.reference')).toBeHidden();
       await closeControls(page);
       for (const name of ['Quick reference', 'Lodge information'] as const) {
@@ -325,7 +325,7 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
         }
         await expect(page.getByLabel('Rose Warden spells remaining', { exact: true })).toHaveText(`Spells left: ${count}`);
         await selectSpells(page);
-        await expect(page.locator('#controls-panel-spells .prepared .spell')).toHaveCount(count);
+        await expect(page.locator('#controls-panel-actions .prepared .spell')).toHaveCount(count);
         await expect(page.locator('.prepared .spell .eyebrow')).toHaveText(hand.slice(0, count).map((card, index) =>
           `Spell ${index + 1} · ${card.target === 'SELF' ? 'Self' : card.target === 'MODEL' ? 'Model' : card.target === 'ROOM' ? 'Room' : 'Mage'}`));
       });

@@ -8,7 +8,7 @@ type QuickPanel = 'Physical actions' | 'Spells' | 'Evocations' | 'Quests';
 type Request = { action: GameAction; requestId: string };
 type Reply = { action: GameAction; before: GameState; after: GameState };
 const panels: QuickPanel[] = ['Physical actions', 'Spells', 'Evocations', 'Quests'];
-const labels = ['Open physical actions', 'Open spells', 'Open evocations', 'Open quests', 'Open Chronicle'];
+const labels = ['Open physical actions', 'Open actions', 'Open evocations', 'Open quests', 'Open Chronicle'];
 const faults = new WeakMap<Page, string[]>();
 const dock = (page: Page) => page.getByRole('navigation', { name: 'Quick access', exact: true });
 const launcher = (page: Page, name: string) => page.getByRole('button', { name, exact: true, includeHidden: true });
@@ -16,7 +16,7 @@ const banner = (page: Page) => page.locator('.control-banner');
 const drawer = (page: Page) => page.locator('dialog#chronicle-drawer');
 const log = (page: Page) => drawer(page).locator('[role="log"]');
 const hex = (page: Page, id = 'room-0,0') => page.locator(`.hex[data-room-id="${id}"]`);
-const spell = (page: Page) => page.locator('#controls-panel-spells .prepared .spell').filter({
+const spell = (page: Page) => page.locator('#controls-panel-actions .prepared .spell').filter({
   has: page.locator('strong', { hasText: /^Arcane Bolt$/ }),
 });
 const activate = (page: Page) => page.locator('#retinue-p1').getByRole('button', { name: /^Activate Cadaver #1/ });
@@ -368,7 +368,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
           await expect(page.locator(`#controls-panel-${id}`)).toHaveAttribute('role', 'region');
         }
         expect(await original!.evaluate(element => element === document.querySelector('.control-banner'))).toBe(true);
-        expect(await originalSpell!.evaluate(element => element === document.querySelector('#controls-panel-spells .prepared .spell'))).toBe(true);
+        expect(await originalSpell!.evaluate(element => element === document.querySelector('#controls-panel-actions .prepared .spell'))).toBe(true);
         if (name === 'Physical actions') await page.screenshot({ path: test.info().outputPath('quick-actions.png'), animations: 'disabled' });
         await backToMap(page, name); expect(await scroll(page)).toEqual(before);
         expect(await flow()).toEqual(anchors);

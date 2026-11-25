@@ -113,19 +113,19 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
       await selectSpells(page);
       await page.locator('.prepared .spell').click();
       await expect(page.locator('.control-banner')).toBeHidden();
-      await expect(page.locator('#controls-panel-spells .prepared .spell.chosen')).toHaveCount(1);
+      await expect(page.locator('#controls-panel-actions .prepared .spell.chosen')).toHaveCount(1);
       for (const name of ['Physical actions', 'Spells', 'Evocations', 'Quests'] as const) {
         await selectControlTab(page, name);
         await expect(page.locator('.board-panel')).toBeVisible();
         await expect(page.locator('.prepared .spell.chosen')).toBeVisible({ visible: name === 'Spells' });
         await expect(page.locator('.control-banner')).toHaveClass(/is-floating/);
-        await expect(page.locator('#controls-panel-spells .prepared .spell.chosen')).toHaveCount(1);
+        await expect(page.locator('#controls-panel-actions .prepared .spell.chosen')).toHaveCount(1);
         await expect(page.locator('dialog#chronicle-drawer')).toBeHidden();
         const chronicle = await openChronicle(page);
         await expect(chronicle.getByRole('log')).toContainText(game.log[0]);
         await closeChronicle(page);
         await expectPanelSelected(page, name);
-        await expect(page.locator('#controls-panel-spells .prepared .spell.chosen')).toHaveCount(1);
+        await expect(page.locator('#controls-panel-actions .prepared .spell.chosen')).toHaveCount(1);
         await expect(page.locator('aside .log-panel')).toHaveCount(0);
         await expect(page.locator('#chronicle-drawer .log-panel')).toHaveCount(1);
         await expect(page.locator('aside .players-panel')).toHaveCount(0);
@@ -156,7 +156,7 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
       await center.focus(); await page.keyboard.press('Enter');
       await expect(page.locator('.room-detail')).toBeVisible();
       await expectPanelSelected(page, 'Quests');
-      await expect(page.locator('#controls-panel-spells .prepared .spell.chosen')).toHaveCount(1);
+      await expect(page.locator('#controls-panel-actions .prepared .spell.chosen')).toHaveCount(1);
       wire.update(structuredClone(game));
       await expectPanelSelected(page, 'Quests');
       expect(wire.commands).toEqual([]);
@@ -369,7 +369,7 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
       await selectSpells(page);
       for (const slot of ['slot2', 'slot3', 'rapid'] as const) {
         const card = game.players[0].prepared[slot]!.card;
-        const rules = page.locator('#controls-panel-spells .prepared .spell', { hasText: card.name }).locator('.spell-rules');
+        const rules = page.locator('#controls-panel-actions .prepared .spell', { hasText: card.name }).locator('.spell-rules');
         await expect(rules).toBeVisible(); await expect(rules).toHaveText(card.rulesText!);
       }
     });

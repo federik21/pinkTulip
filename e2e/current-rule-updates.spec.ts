@@ -4,7 +4,7 @@ import { areAdjacent, createGame, isInStartingRoom, summonEvocation } from '../p
 import type { Card, GameAction, GameState } from '../packages/game-engine/src';
 import { ActionHistory } from '../apps/server/src/action-history';
 import { publicState } from '../apps/server/src/public-state';
-import { closeControls, openChronicle, selectControlTab, selectSpells } from './layout-ui';
+import { chooseMomentumCard, closeControls, openChronicle, selectControlTab, selectSpells } from './layout-ui';
 
 function fixture() {
  const s=createGame(2);s.gameId='current-rules';s.round=1;s.phase='ACTION';s.currentPlayerId='p1';s.firstPlayerId='p1';
@@ -39,8 +39,8 @@ for(const viewport of [{width:1440,height:1000},{width:390,height:844}])test.des
   const destination=s.board.tiles.find(h=>areAdjacent(s.players[0].wizard.position,h)&&!s.board.rooms.some(r=>r.startingFor&&r.tiles.some(t=>t.q===h.q&&t.r===h.r)))!;
   const room=s.board.rooms.find(r=>r.tiles.some(h=>h.q===destination.q&&h.r===destination.r))!;
   const wire=await mount(page,s);await expect(page.locator('.turn-banner')).toContainText('Use your last action to leave the cell.');
-  await expect(page.getByRole('button',{name:/^End turn/})).toBeDisabled();await selectControlTab(page,'Physical actions');
-  await page.getByRole('region',{name:'Physical actions',exact:true}).getByRole('button',{name:/^Explore/}).click();await closeControls(page);
+  await expect(page.getByRole('button',{name:/^End turn/})).toBeDisabled();await selectControlTab(page,'Actions');
+  await page.getByRole('region',{name:'Actions',exact:true}).getByRole('button',{name:/^Explore/}).click();await closeControls(page);
   await expect(page.locator('.turn-banner').getByRole('button',{name:'Finish action',exact:true})).toBeDisabled();
   await page.locator('.turn-banner').getByRole('button',{name:'Move 2',exact:true}).click();
   await expect(page.locator('.turn-banner').getByRole('button',{name:'Finish moving early',exact:true})).toBeDisabled();
@@ -53,8 +53,8 @@ for(const viewport of [{width:1440,height:1000},{width:390,height:844}])test.des
   const s=fixture();s.activation!.actionsUsed=1;s.players[0].actionTokens=0;s.players[0].wizard.position={...s.board.rooms.find(r=>r.startingFor==='p1')!.tiles[0]};
     const preparedready=take(s,'Grim Torment');s.players[0].prepared.slot1={card:preparedready,used:false};
   const dest=s.board.rooms.find(r=>!r.startingFor&&r.tiles.some(h=>areAdjacent(s.players[0].wizard.position,h)))!;
-  const wire=await mount(page,s);await selectControlTab(page,'Physical actions');
-    await page.getByRole('combobox',{name:'Card to discard to move'}).selectOption(preparedready.id);await closeControls(page);
+  const wire=await mount(page,s);await selectControlTab(page,'Actions');
+    await chooseMomentumCard(page,page.locator('.prepared .spell').filter({has:page.getByRole('img',{name:preparedready.name,exact:true})}));await closeControls(page);
   await page.locator(`.hex[data-room-id="${dest.id}"]`).click();
     await expect.poll(()=>wire.actions.length).toBe(1);expect(wire.actions[0]).toMatchObject({type:'DISCARD_EXIT',cardId:preparedready.id});
   expect(isInStartingRoom(wire.state,wire.state.players[0])).toBe(false);expect(wire.state.players[0].actionTokens).toBe(0);expect(wire.errors).toEqual([]);
@@ -149,7 +149,7 @@ for(const viewport of [{width:1440,height:1000},{width:390,height:844}])test.des
    await selectControlTab(page,'Evocations');await page.locator('#retinue-p1').getByRole('button',{name:/^Activate Cadaver #1/}).click();
    await page.locator('.turn-banner .evocation-controls').getByRole('button',{name:/^Cadaver attack/}).click();
   }else if(source==='ROOM'||source==='PHYSICAL'){
-   await selectControlTab(page,'Physical actions');await page.getByRole('region',{name:'Physical actions',exact:true}).getByRole('button',{name:source==='ROOM'?/^Explore/:/^Attack/}).click();await closeControls(page);
+   await selectControlTab(page,'Actions');await page.getByRole('region',{name:'Actions',exact:true}).getByRole('button',{name:source==='ROOM'?/^Explore/:/^Attack/}).click();await closeControls(page);
    await page.locator('.turn-banner').getByRole('button',{name:source==='ROOM'?'Activate room':'Attack Blue Seer',exact:true}).click();
   }else if(source==='QUEST'){
    const quest=s.players[0].quest!;await selectControlTab(page,'Quests');const panel=page.getByRole('region',{name:'Quests',exact:true});

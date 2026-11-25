@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, createGame, getDarkSide, getSpellForSide, moment, summonEvocation, upgradeLegacyCards } from '../src';
+import { applyAction, buildExtendedLog, createGame, getDarkSide, getSpellForSide, moment, summonEvocation, upgradeLegacyCards } from '../src';
 import { mainEffects } from '../src/cards';
 import type { Card, GameState } from '../src';
 
@@ -128,6 +128,36 @@ describe('Agony dark sides', () => {
  expect(after.players[1].wizard.damageCubes).toBe(2);
  expect(after.log.filter((l: string) => l.includes('Pain Mark remains') === false && l.includes('Interrupt DAMAGE_DEALT')).length).toBe(1);
  expect(after.log.some((l: string) => l.includes('Cadaver suffers 1 black damage'))).toBe(true);
+ });
+
+ it('Pain Mark triggers once per damage dealt, even when Soul Tithe transfers part of it', () => {
+  const take = (g: GameState, n: string) => g.library[0].cards.splice(g.library[0].cards.findIndex(c => c.name === n), 1)[0];
+  const s = fixture(); s.currentPlayerId = 'p2'; s.activation = { ...s.activation!, playerId: 'p2' };
+  s.players[1].prepared.rapid = { used: false, card: take(s, 'Pain Mark') };
+  const st = applyAction(s, { type: 'CAST_SPELL', playerId: 'p2', slot: 'rapid', targetPlayerId: 'p1' });
+  summonEvocation(st, st.players[2], 'SUCCUBUS', { q: 0, r: 0 });
+  st.currentPlayerId = 'p1'; st.activation = { ...st.activation!, playerId: 'p1', spellsCast: 0, sequencedSpellUsed: false };
+  const hit: Card = { id: st.library[0].cards.shift()!.id, name: 'Test hit', kind: 'SPELL', spellType: 'COMBAT', effects: mainEffects([moment.damage(2)]), target: 'MAGE', range: Infinity };
+  st.players[0].prepared.slot1 = { used: false, card: hit };
+  const paused = applyAction(st, { type: 'CAST_SPELL', playerId: 'p1', slot: 'slot1', targetPlayerId: 'p3' });
+  expect(paused.pendingDecision?.kind).toBe('SOUL_TITHE');
+  const after = applyAction(paused, { type: 'RESPOND_SOUL_TITHE', playerId: 'p3', accept: true });
+  expect(after.log.filter(l => l.includes('Interrupt DAMAGE_DEALT')).length).toBe(1);
+  expect(after.log.find(l => l.includes('Interrupt DAMAGE_DEALT'))).toMatch(/reacts with Pain Mark\. Cause: .* deals damage/);
+  expect(after.players[0].wizard.damageCubes).toBe(2);
+ });
+
+ it('logs how a scaled amount was reached and keeps an extended log with engine detail', () => {
+  const s = fixture(); wound(s, 0, ['p2', 'p3', 'p3']);
+  const after = cast(s, 'Grim Torment', { roomId: 'room-0,0' });
+  const scaled = after.log.find(l => l.startsWith('Grim Torment:') && l.includes(' printed + '));
+  expect(scaled).toMatch(/damage = \d+ printed \+ \d+ from 4 damage on the caster’s mage \(\d+ per \d+\)/);
+  expect(after.log.some(l => /suffers \d+ damage \(\d+ → \d+ of \d+\)/.test(l))).toBe(true);
+  const extended = buildExtendedLog(after);
+  expect(extended.filter(l => /^\s*\d+\. /.test(l)).length).toBe(after.log.length);
+  expect(extended.some(l => l.includes('· scale CASTER_DAMAGE: count=4'))).toBe(true);
+  expect(extended.some(l => l.includes('· damage on '))).toBe(true);
+  expect(extended.some(l => l.includes('· action CAST_SPELL'))).toBe(true);
  });
 
  it('restores a saved dark side’s infinite range and migrates saved Agony cards without one', () => {

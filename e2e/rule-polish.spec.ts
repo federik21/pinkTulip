@@ -2,7 +2,7 @@ import { mainEffects } from '../packages/game-engine/src/cards';
 import { test, expect, Page, WebSocketRoute } from '@playwright/test';
 import { BLACK_ROSE_ID, Card, Evocation, GameAction, GameState, MAGE_COLORS, applyAction, createGame, moment } from '../packages/game-engine/src/index';
 import { expectSpellIcon, expectSpellType } from './spell-ui';
-import { assignPreparationCard, closeControls, expectReference, pressHistory, selectControlTab, selectSpells, viewRetinue } from './layout-ui';
+import { assignPreparationCard, chooseMomentumCard, closeControls, expectReference, pressHistory, selectControlTab, selectSpells, viewRetinue } from './layout-ui';
 
 const errors=new WeakMap<Page,string[]>();
 test.beforeEach(async ({page})=>{
@@ -580,16 +580,16 @@ test('history clears targeting, stays available after handoff, and is disabled p
 });
 
 test('history clears discard-exit choice; missing or false metadata never creates usable history controls',async ({page})=>{
- const game=fixtureState();game.players[0].wizard.position={q:3,r:-2};game.players[0].hand=[preparedSpell];
+ const game=fixtureState();game.players[0].wizard.position={q:3,r:-2};game.players[0].hand=[];game.players[0].prepared.slot1={card:preparedSpell,used:false};
  const wire=await mount(page,game);
  await expect(page.locator('.turn-banner .turn-history')).toHaveCount(0);
  game.history={canUndo:false,canRedo:false};wire.update(game);await expect(page.locator('.turn-banner .turn-history')).toHaveCount(0);
- game.history={canUndo:true,canRedo:false};wire.update(game);
- await selectControlTab(page,'Physical actions');
- await page.getByLabel('Card to discard to move').selectOption(preparedSpell.id);
- await expect(page.locator('.board-panel h2')).toHaveText('Discard to move · choose an adjacent space');
+ game.history={canUndo:true,canRedo:false};wire.update(game);await expect(page.getByRole("button",{name:"Undo action",exact:true})).toBeVisible();
+ 
+ await chooseMomentumCard(page,page.locator('.prepared .spell').first());
+ await expect(page.getByRole('button',{name:/^Momentum\b/,includeHidden:true})).toHaveAttribute('aria-pressed','true');
  await page.getByRole('button',{name:'Undo action',exact:true}).click();await expect.poll(()=>wire.commands.length).toBe(1);
- await expect(page.getByLabel('Card to discard to move')).toHaveValue('');
+ await expect(page.getByRole('button',{name:/^Momentum\b/,includeHidden:true})).toHaveAttribute('aria-pressed','false');
  await expect(page.locator('.board-panel h2')).toHaveText('Chambers of the Black Rose');
 });
 

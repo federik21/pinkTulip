@@ -71,6 +71,36 @@ export function useBoardZoom() {
    else if (event.key === '0') { event.preventDefault(); setZoom(1); }
   };
   viewport.addEventListener('wheel', onWheel, { passive: false });
+  // Mouse users drag the map to pan; touch keeps native scrolling. A drag never counts as a room click.
+  let drag: { x: number; y: number; left: number; top: number; moved: boolean } | null = null;
+  const swallowClick = (event: Event) => { event.stopPropagation(); event.preventDefault(); };
+  const dragStart = (event: PointerEvent) => {
+   if (event.pointerType !== 'mouse' || event.button !== 0) return;
+   const rect = viewport.getBoundingClientRect();
+   if (event.clientX > rect.left + viewport.clientWidth || event.clientY > rect.top + viewport.clientHeight) return;
+   drag = { x: event.clientX, y: event.clientY, left: viewport.scrollLeft, top: viewport.scrollTop, moved: false };
+  };
+  const dragMove = (event: PointerEvent) => {
+   if (!drag) return;
+   const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+   if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+   drag.moved = true;
+   viewport.classList.add('is-panning');
+   viewport.scrollLeft = drag.left - dx;
+   viewport.scrollTop = drag.top - dy;
+  };
+  const dragEnd = () => {
+   if (drag?.moved) {
+    window.addEventListener('click', swallowClick, true);
+    window.setTimeout(() => window.removeEventListener('click', swallowClick, true), 0);
+   }
+   drag = null;
+   viewport.classList.remove('is-panning');
+  };
+  viewport.addEventListener('pointerdown', dragStart);
+  window.addEventListener('pointermove', dragMove);
+  window.addEventListener('pointerup', dragEnd);
+  window.addEventListener('pointercancel', dragEnd);
   viewport.addEventListener('touchstart', begin, { passive: true });
   viewport.addEventListener('touchmove', move, { passive: false });
   viewport.addEventListener('touchend', begin, { passive: true });
@@ -78,6 +108,10 @@ export function useBoardZoom() {
   viewport.addEventListener('keydown', onKeyDown);
   return () => {
    viewport.removeEventListener('wheel', onWheel);
+   viewport.removeEventListener('pointerdown', dragStart);
+   window.removeEventListener('pointermove', dragMove);
+   window.removeEventListener('pointerup', dragEnd);
+   window.removeEventListener('pointercancel', dragEnd);
    viewport.removeEventListener('touchstart', begin);
    viewport.removeEventListener('touchmove', move);
    viewport.removeEventListener('touchend', begin);
@@ -91,7 +125,8 @@ export function useBoardZoom() {
  const boardStyle: React.CSSProperties | undefined = zoomed
   ? { width: `${zoom * 100}%`, minWidth: `${Math.round(BOARD_MIN_WIDTH * zoom)}px`, ...(zoom < 1 ? { display: 'block', margin: '0 auto' } : {}) }
   : undefined;
- const viewportStyle: React.CSSProperties | undefined = zoomed ? { maxHeight: '78vh', overflowY: 'auto' } : undefined;
+ // The map viewport fills the screen, so zooming only scrolls inside it; it never changes its size.
+ const viewportStyle: React.CSSProperties | undefined = undefined;
  return {
   zoom,
   setViewport,

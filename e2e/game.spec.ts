@@ -1,5 +1,5 @@
 import { test, expect, Page, Browser, TestInfo, Locator } from '@playwright/test';
-import { assignPreparationCard, closeChronicle, closeControls, closeQuickReference, completeSetupDraft, expectReference, openChronicle, openMageDetails, openQuickReference, selectControlTab, selectSpells, selectStudyDraw, viewRetinue } from './layout-ui';
+import { assignPreparationCard, chooseMomentumCard, closeChronicle, closeControls, closeQuickReference, completeSetupDraft, expectReference, openChronicle, openMageDetails, openQuickReference, selectControlTab, selectSpells, selectStudyDraw, viewRetinue } from './layout-ui';
 import type { GameState } from '../packages/game-engine/src';
 
 type Mage = { page: Page; id: string; name: string; coordinates: string };
@@ -333,9 +333,8 @@ async function expectPhase(pages: Page[], phase: string) {
 
 async function discardThirdPreparation(page: Page) {
   await selectControlTab(page, 'Actions');
-  const select = page.getByLabel('Card to discard to move');
-  // Held cards now precede the four preparations; the last option is still slot 3.
-  await select.selectOption({ index: await select.locator('option').count() - 1 });
+  // Slot 3 is the last prepared card shown in the fused Actions panel.
+  await chooseMomentumCard(page, page.locator('.prepared .spell').last());
 }
 
 async function resolveHandLimit(page: Page) {

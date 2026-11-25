@@ -443,7 +443,7 @@ for (const viewport of [{ width: 1440, height: 1100 }, { width: 390, height: 844
       expect(wire.state.readiedSpells).toEqual([]);
       for (const player of game.players) await expectActiveCounts(page, player.id, 0, 0);
       await selectSpells(page);
-      await expect(page.locator('#controls-panel-spells .readied-spell')).toHaveCount(0);
+      await expect(page.locator('#controls-panel-actions .readied-spell')).toHaveCount(0);
     });
 
     for (const unmaskedReadied of [false, true]) {
@@ -693,7 +693,7 @@ for (const viewport of [{ width: 1440, height: 1100 }, { width: 390, height: 844
       const active = game.ongoingSpells![0];
       const wire = await mount(page, game); await silent(page);
       await selectSpells(page);
-      const ongoing = page.locator(`#controls-panel-spells .ongoing-spell[data-active-spell-id="${active.id}"]`);
+      const ongoing = page.locator(`#controls-panel-actions .ongoing-spell[data-active-spell-id="${active.id}"]`);
       await expect(ongoing).toBeVisible(); await expect(ongoing).toContainText(active.card.name);
       await wire.dispatch({ type: 'EXPLORE', playerId: 'p1' });
       await wire.dispatch({ type: 'EXPLORE_STEP', playerId: 'p1', destination: { q: 1, r: 0 } });

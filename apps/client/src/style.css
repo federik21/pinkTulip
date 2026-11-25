@@ -118,7 +118,8 @@
 .opponent-retinue-toggles{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
 .control-waiting h2{margin-top:0}
 .control-waiting p{margin-bottom:0}
-#controls-panel-spells>.phase-panel,#controls-panel-spells>.active-spells-panel,#controls-panel-spells>.powerful-panel,#controls-panel-quests>.quest-panel{padding:0;border:0;background:none}
+#controls-panel-phase>.cast-panel,#controls-panel-spells>.phase-panel,#controls-panel-spells>.active-spells-panel,#controls-panel-spells>.powerful-panel,#controls-panel-quests>.quest-panel{padding:0;border:0;background:none}
+#controls-panel-phase>.cast-panel{border-top:1px solid var(--border);padding-top:18px}
 #controls-panel-spells>section+section{border-top:1px solid var(--border);padding-top:18px;margin-top:18px}
 
 /* Native per-mage disclosures keep only the combat essentials in the summary. */

@@ -85,6 +85,11 @@ export const getMageMovement=(p:Pick<Player,'jinxes'|'wizard'>)=>hasJinx(p,'SLOW
 const upgradeHealth=(kind:EvocationKind,upgrade?:UpgradeName)=>(upgrade==='REINFORCED_DERMIS'?2:0)+(kind==='CADAVER'&&upgrade?1:0);
 export const evocationMovement = (e:Evocation) => e.movement+(e.upgrade==='TENDON_IMPLANT'?1:0)+(e.bonusMovement??0);
 export const evocationAttack = (e:Evocation) => e.attack+(getEvocationKind(e)==='SUCCUBUS'&&e.passive==='WOUNDED_FURY'?e.damageCubes:0)+(e.upgrade==='MUSCULAR_IMPLANT'?1:0)+(e.bonusAttack??0);
+// Where an attack above the printed value comes from, e.g. " (base 1 + 2 Wounded Fury + 1 Muscular implant)"; empty when nothing was added.
+const attackBreakdown = (e:Evocation,effectBonus=0) => {
+ const parts=[getEvocationKind(e)==='SUCCUBUS'&&e.passive==='WOUNDED_FURY'&&e.damageCubes?`${e.damageCubes} Wounded Fury`:'',e.upgrade==='MUSCULAR_IMPLANT'?'1 Muscular implant':'',e.bonusAttack?`${e.bonusAttack} bonus attack`:'',effectBonus?`${effectBonus} from the activating effect`:''].filter(Boolean);
+ return parts.length?` (base ${e.attack} + ${parts.join(' + ')})`:'';
+};
 // Cadaver's effect is blank for now; Succubus retains Wounded Fury and Soul Tithe.
 type EvocationTemplate = Pick<Evocation,'name'|'archetype'|'movement'|'attack'|'health'|'ability'|'passive'>;
 export const EVOCATION_TYPES = {
@@ -786,6 +791,21 @@ type ReplayEntropy={ids:string[];random:number[]};
 type InstructionContext = { generations:Map<string,number>; bindings:Map<string,ModelSnapshot>; defeats:Map<string,PendingMageDefeat>; resolutions:number; interruptId?:string; answers:DecisionAnswer[]; cursor:number; momentDepth:number; events:SpellEvent[]; entropy:ReplayEntropy; idCursor:number; randomCursor:number; suppress?:boolean; trapsTriggered?:number; resolving?:{sourceCard?:Card;moment?:string}; frames?:GameState[]; frameKey?:string };
 const instructionContexts=new WeakMap<GameState,InstructionContext>();
 const context=(s:GameState)=>instructionContexts.get(s)!;
+// Verbose detail for the downloadable extended log; the Chronicle (`s.log`) stays player-facing.
+function trace(s:GameState,text:string){(s.trace??=[]).push({at:s.log.length,text});}
+// Moment frames omit the server-private trace: it must not slow playback or make a trace-only change count as a new frame.
+function frameState(s:GameState):GameState {const copy={...s};delete copy.trace;return copy;}
+// Chronicle entries in order, each preceded by the verbose detail written before it.
+export function buildExtendedLog(state:GameState):string[] {
+ const details=state.trace??[],lines:string[]=[];
+ let next=0;
+ state.log.forEach((entry,index)=>{
+  while(next<details.length&&details[next].at<=index)lines.push(`      · ${details[next++].text}`);
+  lines.push(`${index+1}. ${entry}`);
+ });
+ while(next<details.length)lines.push(`      · ${details[next++].text}`);
+ return lines;
+}
 // IDs and random outcomes encountered before a pause must be identical on
 // replay, including a freshly summoned Succubus which then asks for a cube.
 function resolutionId(s:GameState) {
@@ -856,7 +876,7 @@ function blackWounds(model:WoundedModel) {
  return Math.max(model.blackDamage??0,0)+(model.damageByPlayer[BLACK_ROSE_ID]??0);
 }
 // Printed amount plus 1 `each` per `per` units of the scale source (optionally capped).
-function scaledAmount(s:GameState,owner:Player,step:{amount?:number;scale?:AmountScale},target?:ModelSnapshot,effect?:EffectResolution,card?:Card):number {
+function scaledAmount(s:GameState,owner:Player,step:{effect?:string;amount?:number;scale?:AmountScale},target?:ModelSnapshot,effect?:EffectResolution,card?:Card):number {
  const base=step.amount??0,scale=step.scale;
  if(!scale)return base;
  let count=0;
@@ -870,8 +890,16 @@ function scaledAmount(s:GameState,owner:Player,step:{amount?:number;scale?:Amoun
   case 'HEALED':count=effect?.healed??0;break;
   case 'TARGET_NIGHTMARES':{const mage=liveModel(s,target)?.mage;count=mage?nightmaresOf(s,mage.id).length:0;break;}
  }
- const extra=Math.floor(count/scale.per)*scale.each;
- return base+(scale.max===undefined?extra:Math.min(extra,scale.max));
+ const uncapped=Math.floor(count/scale.per)*scale.each,extra=scale.max===undefined?uncapped:Math.min(uncapped,scale.max);
+ const total=base+extra,unit=step.effect==='DAMAGE'?'damage':step.effect==='PAIN'?'damage cubes':(step.effect??'amount').toLowerCase().replace(/_/g,' ');
+ // Show how the number was reached so an unexpected total can be checked against its inputs.
+ s.log.push(`${card?.name??'Effect'}: ${total} ${unit} = ${base} printed + ${extra} from ${count} ${scaleSourceLabel(scale)} (${scale.each} per ${scale.per}${scale.max!==undefined?`, up to ${scale.max}`:''}).`);
+ trace(s,`scale ${scale.from}: count=${count} per=${scale.per} each=${scale.each} max=${scale.max??'none'} base=${base} extra=${extra} total=${total}`);
+ return total;
+}
+function scaleSourceLabel(scale:AmountScale):string {
+ const sources:Record<AmountScale['from'],string>={CASTER_BLACK_DAMAGE:'BR damage on the caster’s mage',CASTER_DAMAGE:'damage on the caster’s mage',TARGET_DAMAGE:'damage on the target',EVENT_AMOUNT:'damage suffered',DAMAGED_BLACK_DAMAGE:'BR damage on the models damaged by this effect',REVEALED_ELEMENT:`${scale.element??'matching'} symbol (or wild) on the caster’s other revealed spells`,HEALED:'damage healed by this effect',TARGET_NIGHTMARES:'Nightmare assigned to the target'};
+ return sources[scale.from];
 }
 // Remove the wounds that were just suffered (the most recent cubes from `sourceId`, BR when none are left).
 function takeBackDamage(s:GameState,mage:Player,amount:number,sourceId:PlayerId) {
@@ -887,6 +915,7 @@ function takeBackDamage(s:GameState,mage:Player,amount:number,sourceId:PlayerId)
  const taken=physical+black;
  wizard.damageCubes-=taken;
  if(taken>0&&wizard.damageOrder)wizard.damageOrder.splice(Math.max(0,wizard.damageOrder.length-taken),taken);
+ trace(s,`take back ${taken} of ${amount} wound(s) from ${mage.name} (${physical} ${sourceId===BLACK_ROSE_ID?'BR':'cube(s) of '+sourceId}, ${black} BR); now ${wizard.damageCubes} of ${wizard.health}`);
  return taken;
 }
 function invalidateModel(s:GameState,ref:ModelSnapshot) {
@@ -970,8 +999,8 @@ function atMomentEnd(s:GameState,resolve:()=>void) {
   // Opt-in: snapshot the settled board so observers can show each moment.
   if(ctx.frames) {
    // A moment that changed nothing visible is not worth a frame.
-   const key=JSON.stringify(s);
-   if(key!==ctx.frameKey){ctx.frameKey=key;ctx.frames.push(structuredClone(s));}
+   const frame=frameState(s),key=JSON.stringify(frame);
+   if(key!==ctx.frameKey){ctx.frameKey=key;ctx.frames.push(structuredClone(frame));}
   }
  }
 }
@@ -1061,7 +1090,7 @@ function resolveInstructionBody(s:GameState,owner:Player,instruction:TriggeredIn
   const culprit=event.actor?s.players.find(p=>p.id===event.actor!.playerId):undefined;
   const taken=takeBackDamage(s,owner,event.amount,culprit?.id??BLACK_ROSE_ID);
   if(taken<=0)return;
-  s.log.push(`Pain Mark: ${taker.name} #${taker.number??1} suffers ${taken} damage instead of ${owner.name}.`);
+  trace(s,`Pain Mark redirect: ${event.amount} damage event on ${owner.name}, ${taken} moved to ${taker.name} #${taker.number??1} (culprit ${culprit?.name??'BR'}, origin ${event.damageOrigin??'NEUTRAL'})`);  s.log.push(`Pain Mark: ${taker.name} #${taker.number??1} suffers ${taken} damage instead of ${owner.name}.`);
   appendFeedback(s,{kind:'HEAL',target:modelFeedbackTarget(s,ref)!,sourceId:owner.id,amount:taken});
   // Transferred wounds are not inflicted again: no source (no cubes, no DAMAGE_DEALT or on-inflict triggers),
   // but the actor stays on the DAMAGE_TAKEN event for reactions to the evocation's wounds.
@@ -1170,22 +1199,26 @@ function chooseReactiveSpell(s:GameState,owner:Player,eligible:ActiveSpell[],eve
  const ctx=context(s),key=`reactive|${event.event}|${owner.id}|${event.model?.id??event.roomId??''}|${ctx.cursor}`;
  const answer=ctx.answers[ctx.cursor];
  if(answer?.key===key){ctx.cursor++;return answer.accept?answer:undefined;}
- const actor=modelFeedbackTarget(s,event.actor),model=modelFeedbackTarget(s,event.model),room=event.roomId?s.board.rooms.find(r=>r.id===event.roomId):undefined;
  const card=event.sourceCard??ctx.resolving?.sourceCard;
- let summary:string;
+ const summary=describeEvent(s,event);
+ throw new DecisionNeeded({kind:'REACTIVE_SPELL',playerId:owner.id,key,event:event.event,recap:{summary,...(card?{sourceCard:card}:{}),...(event.moment??ctx.resolving?.moment?{moment:event.moment??ctx.resolving?.moment}:{})},options},ctx.answers.slice(0,ctx.cursor));
+}
+// One sentence naming what happened, shown to the mage deciding on a reaction and in the Chronicle.
+function describeEvent(s:GameState,event:SpellEvent):string {
+ const actor=modelFeedbackTarget(s,event.actor),model=modelFeedbackTarget(s,event.model),room=event.roomId?s.board.rooms.find(r=>r.id===event.roomId):undefined;
+ const card=event.sourceCard??context(s).resolving?.sourceCard;
  switch(event.event) {
-  case 'SPELL_CAST':summary=`${actor?.name??'A mage'} casts ${card?.name??'a spell'}.`;break;
-  case 'ENTER_ROOM':summary=`${model?.name??actor?.name??'A model'} enters ${room?.name??'a room'}.`;break;
+  case 'SPELL_CAST':return `${actor?.name??'A mage'} casts ${card?.name??'a spell'}.`;
+  case 'ENTER_ROOM':return `${model?.name??actor?.name??'A model'} enters ${room?.name??'a room'}.`;
   case 'ROOM_ACTIVATED': {
    const effect=room?getRoomEffect(room):null;
-   summary=`${actor?.name??'A mage'} activates ${room?.name??'a room'}${effect?`: ${ROOM_EFFECT_LABELS[effect]}`:''}.`;break;
+   return `${actor?.name??'A mage'} activates ${room?.name??'a room'}${effect?`: ${ROOM_EFFECT_LABELS[effect]}`:''}.`;
   }
-  case 'DAMAGE_TAKEN':summary=card?`${actor?.name??'An effect'} resolves ${card.name} against ${model?.name??'a model'}.`:`${actor?.name??'The Black Rose'} deals damage to ${model?.name??'a model'}.`;break;
-  case 'DAMAGE_DEALT':summary=`${actor?.name??'A model'} deals damage${event.target&&event.target.id!==actor?.id?` to ${event.target.name}`:''}.`;break;
-  case 'MAGE_ATTACK':case 'EVOCATION_ATTACK':summary=`${actor?.name??'A model'} attacks ${model?.name??'a target'}.`;break;
-  default:summary=`${actor?.name??model?.name??'A model'} resolves ${event.event.toLowerCase().replace(/_/g,' ')}.`;
+  case 'DAMAGE_TAKEN':return card?`${actor?.name??'An effect'} resolves ${card.name} against ${model?.name??'a model'}.`:`${actor?.name??'The Black Rose'} deals damage to ${model?.name??'a model'}.`;
+  case 'DAMAGE_DEALT':return `${actor?.name??'A model'} deals damage${event.target&&event.target.id!==actor?.id?` to ${event.target.name}`:''}.`;
+  case 'MAGE_ATTACK':case 'EVOCATION_ATTACK':return `${actor?.name??'A model'} attacks ${model?.name??'a target'}.`;
+  default:return `${actor?.name??model?.name??'A model'} resolves ${event.event.toLowerCase().replace(/_/g,' ')}.`;
  }
- throw new DecisionNeeded({kind:'REACTIVE_SPELL',playerId:owner.id,key,event:event.event,recap:{summary,...(card?{sourceCard:card}:{}),...(event.moment??ctx.resolving?.moment?{moment:event.moment??ctx.resolving?.moment}:{})},options},ctx.answers.slice(0,ctx.cursor));
 }
 function resolveEvent(s:GameState,event:SpellEvent) {
  // Enhanced Athanor Eruption: Traps and Protections do not trigger while it resolves.
@@ -1201,6 +1234,9 @@ function resolveEvent(s:GameState,event:SpellEvent) {
    const trigger=a.card.ongoing?.trigger??a.card.trigger;
    return trigger && matchesTrigger(s,a,trigger,event);
   }));
+ // Only face-up (ongoing) spells are listed: naming hidden ones would reveal them.
+ const faceUp=s.ongoingSpells!.filter(a=>a.card.ongoing?.trigger??a.card.trigger);
+ if(faceUp.length)trace(s,`${event.event} (${describeEvent(s,event)}${event.amount!==undefined?` amount ${event.amount}`:''}${event.damageOrigin?`, origin ${event.damageOrigin}`:''}): ${faceUp.map(a=>`${a.card.name} of ${getPlayer(s,a.playerId).name} ${eligible.includes(a)?'matches':'does not match'}`).join('; ')}`);
  for(const owner of owners) {
  const remaining=eligible.filter(active=>active.playerId===owner.id);
  while(remaining.length) {
@@ -1232,7 +1268,8 @@ function resolveEvent(s:GameState,event:SpellEvent) {
   }
   // Remove a one-shot BEFORE any nested effects; reveal/discard is physical.
   if(!ongoing)retireActiveSpell(s,active);
-  s.log.push(`Interrupt ${event.event}: ${owner.name} ${ongoing?'reacts with':'reveals'} ${active.card.name}.`);
+  s.log.push(`Interrupt ${event.event}: ${owner.name} ${ongoing?'reacts with':'reveals'} ${active.card.name}. Cause: ${describeEvent(s,event)}${event.amount!==undefined?` Damage: ${event.amount}.`:''}`);
+  trace(s,`trigger ${active.card.name} (${ongoing?'ongoing':'revealed'}, ${active.side??'LIGHT'} side, owner ${owner.name}) matched ${event.event}`);
   recordRecapCard(s,'TRIGGERED',owner.id,active.printed??active.card,event.event,active.side);
   // A model binding wins over the incidental room binding stored on model spells.
   // Event targets/rooms are public only now, after the canonical reveal above.
@@ -1329,8 +1366,7 @@ function resolveEvent(s:GameState,event:SpellEvent) {
 function amountLabel(instruction:{amount?:number;scale?:AmountScale},unit:string):string {
  const scale=instruction.scale,base=instruction.amount??0;
  if(!scale)return `${base} ${unit}`;
- const sources:Record<AmountScale['from'],string>={CASTER_BLACK_DAMAGE:'BR damage on the caster’s mage',CASTER_DAMAGE:'damage on the caster’s mage',TARGET_DAMAGE:'damage on the target',EVENT_AMOUNT:'damage suffered',DAMAGED_BLACK_DAMAGE:'BR damage on the models damaged by this effect',REVEALED_ELEMENT:`${scale.element??'matching'} symbol (or wild) on the caster’s other revealed spells`,HEALED:'damage healed by this effect',TARGET_NIGHTMARES:'Nightmare assigned to the target'};
- const source=sources[scale.from];
+ const source=scaleSourceLabel(scale);
  return `${base>0?`${base} plus `:''}${scale.each} ${unit} for each ${scale.per>1?`${scale.per} `:''}${source}${scale.max!==undefined?` (up to ${scale.max} in total)`:''}`;
 }
 function describeInstruction(instruction:TriggeredInstruction):string {
@@ -1452,7 +1488,7 @@ class DecisionNeeded extends Error {
  constructor(readonly decision:DecisionDetails,readonly answers:DecisionAnswer[]) {super('Decision needed');}
 }
 
-function askChoice(s:GameState,playerId:PlayerId,keyBase:string,prompt:string,options:Array<{id:string;label:string;roomId?:string}>,optional=false):string|undefined {
+function askChoice(s:GameState,playerId:PlayerId,keyBase:string,prompt:string,options:Array<{id:string;label:string;roomId?:string;card?:Card}>,optional=false):string|undefined {
  const ctx=context(s),key=`choice|${keyBase}|${ctx.cursor}`,given=ctx.answers[ctx.cursor];
  if(given?.key===key){ctx.cursor++;return given.accept?given.targetId:undefined;}
  throw new DecisionNeeded({kind:'CHOICE',playerId,key,prompt,optional,options},ctx.answers.slice(0,ctx.cursor));
@@ -1474,7 +1510,9 @@ function soulTithe(s:GameState,target:Player,inflicted:number,source?:Player) {
  for(const e of keepers) {
   const remaining=inflicted-taken.length;
   if(remaining<=0)break;
-  if(e.autoAbility||askSoulTithe(s,e,target,remaining,source))taken.push(e);
+  const accepted=!!(e.autoAbility||askSoulTithe(s,e,target,remaining,source));
+  trace(s,`soul tithe offered to ${e.name} #${e.number??1} for ${remaining} cube(s) on ${target.name}: ${accepted?'accepted':'declined'}${e.autoAbility?' (auto)':''}`);
+  if(accepted)taken.push(e);
  }
  return taken;
 }
@@ -1494,15 +1532,19 @@ function damage(s: GameState, target: Player, amount: number, source?: Player, a
  // Overkill cannot claim more contribution than the health actually removed.
  let inflicted=Math.min(amount,Math.max(0,target.wizard.health-target.wizard.damageCubes));
  if(inflicted===0)return;
+ trace(s,`damage on ${target.name}: ${amount} requested by ${source?.name??'BR'} (${damageOrigin}${actor?`, actor ${modelFeedbackTarget(s,actor)?.name??actor.id}`:''}); ${inflicted} fits under health ${target.wizard.damageCubes}/${target.wizard.health}`);
  const tithed=soulTithe(s,target,inflicted,source);
- for(const e of tithed) {
+ // A transfer does not make the damage count twice: only the first transferred cube announces DAMAGE_DEALT,
+ // and the mage's own remaining wounds below stay silent when something was transferred.
+ tithed.forEach((e,i)=>{
   s.log.push(`${e.name} #${e.number??1} takes a damage cube meant for ${target.name}.`);
-  damageEvocation(s,e,1,source,eventActor,damageOrigin);
- }
+  damageEvocation(s,e,1,source,eventActor,damageOrigin,i===0);
+ });
  inflicted-=tithed.length;
  if(inflicted===0)return;
  const ref=snapshot(s,target.id)!,roomId=roomAt(s,target.wizard.position)?.id;
  const feedbackTarget=modelFeedbackTarget(s,ref)!;
+ const before=target.wizard.damageCubes,blackBefore=target.wizard.blackDamage;
  target.wizard.damageCubes+=inflicted;
  if(source) {
   const cubes=Math.min(inflicted,source.cubes.available);
@@ -1522,10 +1564,11 @@ function damage(s: GameState, target: Player, amount: number, source?: Player, a
   target.wizard.blackDamage+=inflicted;
   appendDamageHistory(target.wizard,BLACK_ROSE_ID,inflicted);
  }
- s.log.push(`${target.name} suffers ${inflicted} ${source ? 'damage' : 'black damage'}.`);
+ s.log.push(`${target.name} suffers ${inflicted} ${source ? 'damage' : 'black damage'} (${before} → ${target.wizard.damageCubes} of ${target.wizard.health}).`);
+ trace(s,`${target.name} wounds by color: ${JSON.stringify(target.wizard.damageByPlayer)} + ${target.wizard.blackDamage} BR (BR was ${blackBefore}); ${source?`${source.name} cubes available ${source.cubes.available}`:'no source cubes'}`);
  appendFeedback(s,{kind:'DAMAGE',target:feedbackTarget,sourceId:source?.id??BLACK_ROSE_ID,amount:inflicted});
- if(source && eventActor)cerebralImplant(s,source,eventActor);
- if(source && eventActor)modelEvent(s,'DAMAGE_DEALT',eventActor,eventActor,undefined,damageOrigin,feedbackTarget);
+ if(source && eventActor && !tithed.length)cerebralImplant(s,source,eventActor);
+ if(source && eventActor && !tithed.length)modelEvent(s,'DAMAGE_DEALT',eventActor,eventActor,undefined,damageOrigin,feedbackTarget);
  emitEvent(s,{event:'DAMAGE_TAKEN',model:ref,actor:eventActor,roomId,target:feedbackTarget,damageOrigin,amount:inflicted,sourceId:source?.id});
  if(target.wizard.damageCubes<target.wizard.health)return;
  const existing=context(s).defeats.get(ref.id);
@@ -1606,24 +1649,26 @@ function settleMageDefeat(s:GameState,pending:PendingMageDefeat) {
 }
 
 // `source` is absent for Black Rose damage redirected onto an evocation: no physical cubes move.
-function damageEvocation(s:GameState,e:Evocation,amount:number,source?:Player,actor=source?snapshot(s,source.id):undefined,damageOrigin:DamageOrigin='NEUTRAL') {
+function damageEvocation(s:GameState,e:Evocation,amount:number,source?:Player,actor=source?snapshot(s,source.id):undefined,damageOrigin:DamageOrigin='NEUTRAL',announceDealt=true) {
  if(e.playerId===source?.id || !s.evocations.includes(e))return;
- if(context(s).momentDepth===0){atMomentEnd(s,()=>damageEvocation(s,e,amount,source,actor,damageOrigin));return;}
+ if(context(s).momentDepth===0){atMomentEnd(s,()=>damageEvocation(s,e,amount,source,actor,damageOrigin,announceDealt));return;}
  if(e.upgrade==='REGENERATING_ICHOR'&&amount>0){amount--;s.log.push(`${e.name} #${e.number??1} ignores 1 damage (Regenerating ichor).`);}
  const inflicted=Math.min(amount,Math.max(0,e.health-e.damageCubes));
  if(inflicted<=0)return;
  const ref=snapshot(s,e.id)!,roomId=roomAt(s,e.position)?.id;
  const feedbackTarget=modelFeedbackTarget(s,ref)!;
+ const before=e.damageCubes;
  e.damageCubes+=inflicted;
  const cubes=source?Math.min(inflicted,source.cubes.available):0;
  if(source){source.cubes.available-=cubes;source.cubes.onEvocations+=cubes;}
  if(source&&cubes)e.damageByPlayer[source.id]=(e.damageByPlayer[source.id]??0)+cubes;
  // No cube (no source or empty supply): the wound defaults to BR.
  if(inflicted>cubes)e.damageByPlayer[BLACK_ROSE_ID]=(e.damageByPlayer[BLACK_ROSE_ID]??0)+inflicted-cubes;
- s.log.push(source?`${e.name} suffers ${inflicted} damage; ${source.name} places ${cubes} damage cubes.`:`${e.name} suffers ${inflicted} black damage.`);
+ s.log.push(source?`${e.name} suffers ${inflicted} damage; ${source.name} places ${cubes} damage cubes (${before} → ${e.damageCubes} of ${e.health}).`:`${e.name} suffers ${inflicted} black damage (${before} → ${e.damageCubes} of ${e.health}).`);
+ trace(s,`damage on ${e.name} #${e.number??1}: ${amount} after ignores, ${inflicted} fits; origin ${damageOrigin}; dealt announced=${announceDealt}; wounds by color ${JSON.stringify(e.damageByPlayer)}`);
  appendFeedback(s,{kind:'DAMAGE',target:feedbackTarget,sourceId:source?.id??BLACK_ROSE_ID,amount:inflicted});
- if(source && actor)cerebralImplant(s,source,actor);
- if(source && actor)modelEvent(s,'DAMAGE_DEALT',actor,actor,undefined,damageOrigin,feedbackTarget);
+ if(source && actor && announceDealt)cerebralImplant(s,source,actor);
+ if(source && actor && announceDealt)modelEvent(s,'DAMAGE_DEALT',actor,actor,undefined,damageOrigin,feedbackTarget);
  if(e.damageCubes<e.health){emitEvent(s,{event:'DAMAGE_TAKEN',model:ref,actor,roomId,target:feedbackTarget,damageOrigin,amount:inflicted});return;}
  invalidateModel(s,ref);
  for(const owner of s.players) {
@@ -1736,7 +1781,7 @@ function activateNightmare(s:GameState,umbra:Evocation,controller?:Player,bonus=
  const mage=s.players.find(p=>p.id===umbra.assignedTo);
  if(!mage||!mage.wizard.alive)return;
  const attack=evocationAttack(umbra)+bonus;
- s.log.push(`${controller?.name??'BR'} activates ${umbra.name} on ${mage.name}: ${attack} damage to the mage and 1 to slot ${umbra.slot}.`);
+ s.log.push(`${controller?.name??'BR'} activates ${umbra.name} on ${mage.name}: ${attack} damage to the mage and 1 to slot ${umbra.slot}${attackBreakdown(umbra,bonus)}.`);
  const ref=snapshot(s,umbra.id)!;
  modelEvent(s,'EVOCATION_ACTIVATED',ref);
  damage(s,mage,attack,controller,ref,'EVOCATION');
@@ -3088,7 +3133,7 @@ function beginSpellActivation(s:GameState,controller:Player,evocation:Evocation,
  if(!borrowed)evocation.activated=true;
  s.evocationActivation={evocationId:evocation.id,playerId:controller.id,movesRemaining:evocationMovement(evocation),returnToAction:s.phase==='ACTION',...(borrowed?{borrowedFrom:evocation.playerId}:{}),...(resume?{resume}:{}),...(opts.endDamage?{endDamage:opts.endDamage}:{})};
  s.currentPlayerId=controller.id;
- s.log.push(`${controller.name} activates ${borrowed?`${getPlayer(s,evocation.playerId).name}'s `:''}${evocation.name} #${evocation.number??1} from the spell (no extra action or token): move ${evocationMovement(evocation)}, attack ${evocationAttack(evocation)}${borrowed?'; it fights for the controller':''}.`);
+ s.log.push(`${controller.name} activates ${borrowed?`${getPlayer(s,evocation.playerId).name}'s `:''}${evocation.name} #${evocation.number??1} from the spell (no extra action or token): move ${evocationMovement(evocation)}, attack ${evocationAttack(evocation)}${attackBreakdown(evocation)}${borrowed?'; it fights for the controller':''}.`);
  modelEvent(s,'EVOCATION_ACTIVATED',snapshot(s,evocation.id)!);
 }
 const inRoomPosition=(room:Room,position:Hex)=>room.tiles.some(h=>hexKey(h)===hexKey(position));
@@ -3186,7 +3231,7 @@ function lookLibrary(s:GameState,p:Player,count:number) {
  const deck=decks.find(d=>d.id===deckId)!;
  const seen:Card[]=[];
  for(let i=0;i<count;i++){const card=drawFromDiscard(s,deck.cards,deck.discard);if(!card)break;seen.push(card);}
- const pickId=seen.length===1?seen[0].id:askChoice(s,p.id,`archive-card|${p.id}`,`Mechanical Archive: take one of these ${deck.name} spells; the rest are discarded.`,seen.map(c=>({id:c.id,label:c.name})))!;
+ const pickId=seen.length===1?seen[0].id:askChoice(s,p.id,`archive-card|${p.id}`,`Mechanical Archive: take one of these ${deck.name} spells; the rest are discarded.`,seen.map(c=>({id:c.id,label:c.name,card:c})))!;
  const pick=seen.find(c=>c.id===pickId)!;
  p.hand.push(pick);
  deck.discard.push(...seen.filter(c=>c!==pick));
@@ -3999,14 +4044,14 @@ function runAction(state: GameState, action: GameAction, answers: DecisionAnswer
  s.feedbackEvents??=[];
  s.readiedSpells??=[];s.ongoingSpells??=[];
  s.activeSpellOrder??=[...s.readiedSpells,...s.ongoingSpells].map(a=>a.id);
- instructionContexts.set(s,{generations:new Map(),bindings:new Map(),defeats:new Map(),resolutions:0,answers,cursor:0,momentDepth:0,events:[],entropy,idCursor:0,randomCursor:0,frames,frameKey:frames?JSON.stringify(s):undefined});
+ instructionContexts.set(s,{generations:new Map(),bindings:new Map(),defeats:new Map(),resolutions:0,answers,cursor:0,momentDepth:0,events:[],entropy,idCursor:0,randomCursor:0,frames,frameKey:frames?JSON.stringify(frameState(s)):undefined});
  for(const active of [...s.readiedSpells,...s.ongoingSpells])bindActiveSpell(s,active);
  assert(s.phase!=='GAME_OVER','The game is over');
  // Wire payloads can include fields excluded by the TypeScript action union.
  assert(!('dummy' in action) || action.type==='CAST_SPELL' || action.type==='CAST_POWERFUL_SPELL','Dummy targeting is only available for spell cards');
  assert(!('side' in action),'A spell’s side is chosen during Preparation, not when casting');
  const p=getPlayer(s,action.playerId);
- // A rebuilt Forge in progress is played to its end before anything else happens.
+ trace(s,`action ${action.type} by ${p.name}${answers.length?` (resumed with ${answers.length} answered decision${answers.length>1?'s':''})`:''}`); // A rebuilt Forge in progress is played to its end before anything else happens.
  if(s.activation?.forge)assert(['FORGE_MOVE','FORGE_ATTACK','FORGE_SKIP','SET_EVOCATION_AUTO'].includes(action.type),'Finish the Forge effect first: move, attack or skip');
  // Sandbox mages never run out of physical tokens or cubes.
  if(s.sandbox)for(const mage of s.players){mage.actionTokens=SANDBOX_TOKENS;mage.cubes.available=Math.max(mage.cubes.available,25);}
@@ -4194,7 +4239,7 @@ function runAction(state: GameState, action: GameAction, answers: DecisionAnswer
     requirePhase(s,'EVOCATION');assert(s.currentPlayerId===p.id,'Not your turn');assert(!e!.activated,'This evocation already activated this phase');e!.activated=true;
    }
    s.evocationActivation={evocationId:e!.id,playerId:p.id,movesRemaining:evocationMovement(e!),returnToAction:s.phase==='ACTION'};
-  s.log.push(`${p.name} activates ${e!.name} #${e!.number??1} during the ${s.phase==='EVOCATION'?'free Evocation':'Action'} phase${s.phase==='ACTION'?' (1 action token)':''}: move ${evocationMovement(e!)}, attack ${evocationAttack(e!)}.`);
+  s.log.push(`${p.name} activates ${e!.name} #${e!.number??1} during the ${s.phase==='EVOCATION'?'free Evocation':'Action'} phase${s.phase==='ACTION'?' (1 action token)':''}: move ${evocationMovement(e!)}, attack ${evocationAttack(e!)}${attackBreakdown(e!)}.`);
   modelEvent(s,'EVOCATION_ACTIVATED',snapshot(s,e!.id)!);break;
   }
   case 'BEGIN_EVOCATION_MOVEMENT': {
@@ -4268,6 +4313,7 @@ function runAction(state: GameState, action: GameAction, answers: DecisionAnswer
   }
   // Corrosive plasma attacks the room: every model there not of the controller's color suffers it.
   const victims=alchemy?[]:e.upgrade==='CORROSIVE_PLASMA'?roomOccupants(s,roomAt(s,target.position)!).filter(v=>v.playerId!==p.id&&v.id!==e.id):[ref];
+  if(!alchemy&&attackBreakdown(e))s.log.push(`${e.name} #${e.number??1} attacks for ${evocationAttack(e)}${attackBreakdown(e)}.`);
   for(const victim of victims)resolveInstruction(s,p,{effect:'DAMAGE',amount:evocationAttack(e),target:'EVENT_MODEL'},victim,undefined,actor,undefined,'EVOCATION');
   modelEvent(s,'EVOCATION_ATTACK',ref,actor,roomId);
   if(s.evocationActivation===active&&active.movesRemaining===0)finishEvocation(s);
@@ -4372,7 +4418,8 @@ function runAction(state: GameState, action: GameAction, answers: DecisionAnswer
   assert(key,'Choose a prepared spell that has not been cast or activated');
   const prepared=p.prepared[key!]!,card=prepared.card;
   assert(!card.powerful,'Forgotten spells cannot be discarded to move');
-  prepared.used=true;
+  // The card leaves its slot (which stays empty) and goes to the discard pile.
+  p.prepared[key!]=null;
   discardCard(s,p,card);a.discardedExit=true;a.actionsUsed++;
   s.log.push(`${p.name} discards ${card.name} to ${leavingStart?'leave the starting room':'move'} by 1 space (1 action, no physical token).`);
   recordRecapCard(s,'DISCARDED',p.id,card);

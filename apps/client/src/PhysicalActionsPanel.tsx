@@ -5,8 +5,10 @@ import { targetModels } from './EvocationsPanel';
 type Props = {
  game:GameState; me:Player; enabled:boolean; pending:boolean;
  exitCardId:string; setExitCardId:(id:string)=>void; clearSpell:()=>void;
+ momentum:boolean; setMomentum:(on:boolean)=>void;
  effectTargetId:string; setEffectTargetId:(id:string)=>void;
  beginRoomPick:()=>void;
+ openEvocations?:()=>void;
  send:(action:GameAction)=>void;
 };
 
@@ -54,7 +56,7 @@ export function PhysicalBannerActions({game,me,pending,effectTargetId,beginRoomP
  </div>;
 }
 
-export function PhysicalActionsPanel({game,me,enabled,pending,exitCardId,setExitCardId,clearSpell,effectTargetId,setEffectTargetId,beginRoomPick,send}:Props) {
+export function PhysicalActionsPanel({game,me,enabled,pending,exitCardId,setExitCardId,momentum,setMomentum,clearSpell,effectTargetId,setEffectTargetId,beginRoomPick,openEvocations,send}:Props) {
  const [choosingTarget,setChoosingTarget]=useState(false);
  const active=game.activation;
  const physical=active?.physicalAction;
@@ -66,15 +68,23 @@ export function PhysicalActionsPanel({game,me,enabled,pending,exitCardId,setExit
  useEffect(()=>{if(exitCardId&&!exitCards.some(c=>c.id===exitCardId))setExitCardId('');},[exitCardId,exitCards.map(c=>c.id).join('|')]);
  const mustMove=!!active?.mustExitCell&&inStart;
  const begin=(kind:'EXPLORE'|'ATTACK')=>{
-  clearSpell();setExitCardId('');send({type:'BEGIN_PHYSICAL_ACTION',playerId:me.id,kind});
+  clearSpell();setExitCardId('');setMomentum(false);send({type:'BEGIN_PHYSICAL_ACTION',playerId:me.id,kind});
  };
- return <section className="actions-panel"><span className="eyebrow">{myTurn?'Your turn':'Waiting'}</span><h2>{myTurn?(active?.forge?'Forge effect':physical?`${physical.kind==='EXPLORE'?'Explore':'Attack'} effects`:'Choose a physical action'):`${game.players.find(p=>p.id===game.currentPlayerId)?.name??'Other mage'} is acting`}</h2>
+ const momentumAvailable=myTurn&&!pending&&exitCards.length>0&&!active?.discardedExit&&(active?.actionsUsed??2)<2;
+ const hasEvocations=game.evocations.some(e=>e.playerId===me.id);
+ const evocationsAvailable=canBegin&&!inStart&&hasEvocations;
+ const toggleMomentum=()=>{
+  clearSpell();
+  if(momentum||exitCardId){setExitCardId('');setMomentum(false);}else setMomentum(true);
+ };
+ return <section className="actions-panel"><span className="eyebrow">{myTurn?'Your turn':'Waiting'}</span><h2>{myTurn?(active?.forge?'Forge effect':physical?`${physical.kind==='EXPLORE'?'Explore':'Attack'} effects`:'Perform a Physical Action'):`${game.players.find(p=>p.id===game.currentPlayerId)?.name??'Other mage'} is acting`}</h2>
   {myTurn&&active?.forge&&<><ForgeBannerActions game={game} me={me} pending={pending} send={send}/><p className="hint">The rebuilt Forge: move 1, move 1, attack (optional), move 1, move 1. Each step happens on the map before the next begins.</p></>}
   {myTurn&&!active?.forge&&<>
-    {mustLeaveCell(game,me)&&<p className="notice">Your last action must move your mage out of the cell. Explore or discard a card to move; you cannot finish Explore without leaving.</p>}
+    {mustLeaveCell(game,me)&&<p className="notice">Your last action must move your mage out of the cell. Explore or use Momentum to move; you cannot finish Explore without leaving.</p>}
    {!physical?<>
-    <div className="action-choices"><button className="primary" disabled={!canBegin} onClick={()=>begin('EXPLORE')}>Explore<small>1 token · movement + room effect</small></button><button disabled={!canBegin||inStart} onClick={()=>begin('ATTACK')}>Attack<small>1 token · attack + room effect</small></button></div>
-    <div className="notice"><b>{inStart?'Starting-room exit':'Discard to move'}</b><p>{inStart?'Explore out, or discard an unused prepared spell to move one space for 1 turn action and no physical token. Starting rooms cannot be activated.':'Discard an unused prepared spell to move one space for 1 turn action and no physical token. Once per turn; you cannot enter a starting room.'} Any numbered or Quick slot is eligible, even a later numbered spell or after casting a numbered spell this turn. Cards held in hand, already cast or activated spells, and Forgotten spells cannot be discarded to move.</p><label className="action-setting">Card to discard to move<select aria-label="Card to discard to move" disabled={!myTurn||pending||exitCards.length===0||!!active?.discardedExit||(active?.actionsUsed??2)>=2} value={exitCardId} onChange={e=>{setExitCardId(e.target.value);clearSpell();}}><option value="">{exitCards.length?'Choose an unused prepared spell, then an adjacent hex':'No unused prepared spells to discard'}</option>{exitCards.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label></div>
+    <div className="action-choices"><button className="primary" disabled={!canBegin} onClick={()=>begin('EXPLORE')}>Explore<small>1 token · movement + room effect</small></button><button disabled={!canBegin||inStart} onClick={()=>begin('ATTACK')}>Attack<small>1 token · attack + room effect</small></button><button type="button" className={`momentum-button${momentum||exitCardId?' primary':''}`} aria-pressed={momentum||!!exitCardId} disabled={!momentumAvailable&&!(momentum||exitCardId)} title={exitCards.length?'Discard an unused prepared spell to move one space':'No unused prepared spells to discard'} onClick={toggleMomentum}>Momentum<small>{exitCardId?'Now pick an adjacent room':momentum?'Pick a prepared spell to discard':exitCards.length?'1 action · discard a spell to move 1':'No prepared spell to discard'}</small></button><button type="button" className="evocations-button" disabled={!evocationsAvailable} title={!hasEvocations?'You have no evocations':inStart?'Evocations cannot be activated from your starting room':undefined} onClick={()=>openEvocations?.()}>Activate evocations<small>{!hasEvocations?'No evocation available':inStart?'Leave your starting room first':'1 token \u00b7 opens the Evocations tab'}</small></button></div>
+    {(momentum||exitCardId)&&<div className="notice momentum-help" role="status"><b>{inStart?'Momentum · starting-room exit':'Momentum'}</b><p>{exitCardId?'Spell chosen. Select an adjacent room on the map to move there.':'Choose an unused prepared spell below to discard.'} Costs 1 turn action and no physical token. Once per turn; you cannot enter a starting room. Any numbered or Quick slot is eligible, even a later numbered spell or after casting a numbered spell this turn. Cards held in hand, already cast or activated spells, and Forgotten spells cannot be discarded.</p></div>}
+    {inStart&&!momentum&&!exitCardId&&<p className="hint">Starting rooms cannot be activated. Explore out, or use Momentum to move one space by discarding an unused prepared spell.</p>}
    </>:<div className="physical-effects" data-physical-kind={physical.kind}>
     <p>Choose either effect first, once each. Resolving effects costs no extra token. You may skip anything remaining.</p>
     {physical.kind==='EXPLORE'?<>
@@ -91,7 +101,7 @@ export function PhysicalActionsPanel({game,me,enabled,pending,exitCardId,setExit
     </div>
     <button className="skip-effects" disabled={pending||mustMove} onClick={()=>send({type:'SKIP_PHYSICAL_EFFECTS',playerId:me.id})}>Skip remaining effects</button>
    </div>}
-    <p className="hint">2 actions total per turn: physical actions, prepared spell casts, and discard-to-move each count. Physical actions also spend one of your 2 physical tokens for the round. Finish or skip pending effects before ending your turn from the top banner. Held forgotten spells are saved for a later Preparation and do not keep your Action phase alive.</p>
+    <p className="hint">2 actions total per turn: physical actions, prepared spell casts, and Momentum each count. Physical actions also spend one of your 2 physical tokens for the round. Finish or skip pending effects before ending your turn from the top banner. Held forgotten spells are saved for a later Preparation and do not keep your Action phase alive.</p>
     {me.cubes.available===0&&<p className="notice">No cubes available: you cannot place room instability. Damage can still wound enemy models without placing a cube.</p>}
   </>}
  </section>;

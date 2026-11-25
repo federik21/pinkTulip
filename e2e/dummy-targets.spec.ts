@@ -326,7 +326,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
           }
           if (index === 0 && ['Renewing Word', "Servant's Safeguard", 'Thorned Path'].includes(scenario.name)) {
             await selectSpells(page);
-            await screenshot(info, `dummy-${card.schoolId}-${scenario.target}-${viewport.width}`, page.locator('#controls-panel-spells'));
+            await screenshot(info, `dummy-${card.schoolId}-${scenario.target}-${viewport.width}`, page.locator('#controls-panel-actions'));
             await closeControls(page);
             await screenshot(info, `dummy-confirm-${scenario.target}-${viewport.width}`, page.locator('.room-detail'));
           }
@@ -391,7 +391,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
 
       // Launch the same mounted controls through the dock; selection closes the dashboard.
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-      await page.getByRole('button', { name: 'Open spells', exact: true }).click();
+      await page.getByRole('button', { name: 'Open actions', exact: true }).click();
       await expect(page.locator('.control-banner')).toHaveClass(/is-floating/);
       await prepared(page).click(); await expect(page.locator('.control-banner')).not.toHaveClass(/is-floating/);
       await dummyMode(page).click(); await expectModes(page, true);

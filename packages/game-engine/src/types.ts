@@ -30,6 +30,7 @@ export type TriggerCondition = { event: TriggerEvent; relation: 'ENEMY' | 'SELF'
 // CASTER_* read the resolving mage (the owner for reactions); TARGET_DAMAGE the chosen model's wounds;
 // EVENT_AMOUNT the damage of the triggering event; DAMAGED_BLACK_DAMAGE the BR wounds on every model this effect damaged.
 // REVEALED_ELEMENT counts `element` and wild symbols on the caster's other revealed spells.
+export type TraceEntry = { at: number; text: string };
 export type AmountScale = { from: 'CASTER_BLACK_DAMAGE' | 'CASTER_DAMAGE' | 'TARGET_DAMAGE' | 'EVENT_AMOUNT' | 'DAMAGED_BLACK_DAMAGE' | 'REVEALED_ELEMENT' | 'HEALED' | 'TARGET_NIGHTMARES'; per: number; each: number; max?: number; element?: Element };
 // One step of an effect. A Moment is a tagged union (the TypeScript equivalent of
 // a Swift enum with associated values): add a variant with its own payload to
@@ -260,7 +261,7 @@ export type DecisionDetails = {
  options: Array<{ activeSpellId: string; card: Card; targets: FeedbackTarget[] }>;
 } | {
  kind: 'CHOICE'; playerId: PlayerId; key: string; prompt: string; optional: boolean;
- options: Array<{ id: string; label: string; roomId?: string }>;
+ options: Array<{ id: string; label: string; roomId?: string; card?: Card }>;
 } | { kind: 'WAITING'; playerId: PlayerId; key: string };
 export type PendingDecision = DecisionDetails & {
  resume?: { action: GameAction; answers: DecisionAnswer[]; entropy?: { ids: string[]; random: number[] } };
@@ -291,6 +292,8 @@ export type Player = {
  questsCompleted: number; kills: number; trophies: PlayerId[]; quest: Quest | null; additionalQuests: Quest[]; studyDrawn: boolean; studyDone: boolean;
  // Actual library draws this Study, private to the owner; never personal/old hand cards.
  studyCardIds?: string[];
+ // Public quest counts attached by the server; the quest cards stay private.
+ questSummary?: { ongoing: number; completed: number };
  // Jinx cards assigned to this mage (public); omitted on older saves.
  jinxes?: Jinx[];
  preparationDone: boolean; passed: boolean; cardLimit: number; questLimit: number;
@@ -339,6 +342,9 @@ export type GameState = {
  // While set, only the named mage may answer; the paused root action is replayed from `resume`.
  pendingDecision?: PendingDecision | null;
  currentPlayerId: PlayerId | null; activation: Activation | null; winner: PlayerId | null; log: string[];
+ // Verbose engine details (damage bookkeeping, scale inputs, trigger matching), each anchored to the
+ // Chronicle length when it was written. Server-private: never sent in STATE, only via the extended-log download.
+ trace?: TraceEntry[];
  // Public resolution facts only; optional for snapshots created before feedback events.
  feedbackEvents?: GameFeedbackEvent[];
  // Draft of the turn in progress, and the last few finished turns (oldest first).

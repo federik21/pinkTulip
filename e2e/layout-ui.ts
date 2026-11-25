@@ -1,23 +1,27 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
 export type ControlTab = 'Physical actions' | 'Spells' | 'Evocations' | 'Quests' | 'Actions' | 'More';
+// Physical actions and prepared-spell casting live in the Phase panel during the Action phase.
 
 // Navigate through the actual accessible controls, never mutate hidden/open state.
-export type PanelLabel = 'Physical actions' | 'Spells' | 'Evocations' | 'Quests';
-export const PANEL_IDS: Record<PanelLabel, string> = { 'Physical actions': 'actions', Spells: 'spells', Evocations: 'evocations', Quests: 'quests' };
+export type PanelLabel = 'Phase' | 'Evocations' | 'Quests';
+export const PANEL_IDS: Record<PanelLabel, string> = { Phase: 'phase', Evocations: 'evocations', Quests: 'quests' };
 
 // The dashboard has no tab bar: exactly one labelled panel is selected, the rest keep the hidden attribute.
-export async function expectPanelSelected(page: Page, label: PanelLabel) {
-  for (const [name, id] of Object.entries(PANEL_IDS)) {
-    await expect(page.locator(`#controls-panel-${id}`)).toHaveJSProperty('hidden', name !== label);
+export async function expectPanelSelected(page: Page, name: PanelLabel | 'Physical actions' | 'Spells') {
+  const label: PanelLabel = name === 'Evocations' || name === 'Quests' ? name : 'Phase';
+  for (const [panel, id] of Object.entries(PANEL_IDS)) {
+    await expect(page.locator(`#controls-panel-${id}`)).toHaveJSProperty('hidden', panel !== label);
   }
 }
 
 export async function selectControlTab(page: Page, name: ControlTab) {
   // Keep older rules scenarios readable without asserting obsolete tab labels.
-  const label: PanelLabel = name === 'Actions' ? 'Physical actions' : name === 'More' ? 'Spells' : name;
+  const label: PanelLabel = name === 'Evocations' || name === 'Quests' ? name : 'Phase';
   // The dashboard only exists when opened from the dock; the dock chooses which panel it shows.
-  await page.getByRole('button', { name: `Open ${label.toLowerCase()}`, exact: true }).click();
+  // Dock buttons toggle; skip the click when that panel is already the open one.
+  const dock = page.getByRole('button', { name: `Open ${label.toLowerCase()}`, exact: true });
+  if ((await dock.getAttribute('aria-expanded')) !== 'true' || (await dock.getAttribute('class'))?.includes('selected') !== true) await dock.click();
   await expectPanelSelected(page, label);
   await expect(page.getByRole('region', { name: label, exact: true })).toBeVisible();
 }
@@ -47,7 +51,14 @@ export async function completeSetupDraft(pages:Page[]) {
  throw new Error('Setup draft did not finish within eight picks');
 }
 
-export const selectSpells = (page: Page) => selectControlTab(page, 'Spells');
+export const selectSpells = (page: Page) => selectControlTab(page, 'Actions');
+
+// Momentum: press the button, then pick the prepared spell to discard (the dashboard minimizes to the map).
+export async function chooseMomentumCard(page: Page, card: Locator) {
+  const momentum = page.getByRole('button', { name: /^Momentum\b/ });
+  if ((await momentum.getAttribute('aria-pressed')) !== 'true') await momentum.click();
+  await card.click();
+}
 
 // The controls only exist as the dock-opened dashboard; dismiss it to reach the map and roster.
 export async function closeControls(page: Page) {

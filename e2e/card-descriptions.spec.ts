@@ -236,7 +236,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
         }
         const batches = [descriptions.slice(0, 4), descriptions.slice(4, 8), descriptions.slice(8)];
         const wire = await mount(page, presentation(base, phase, batches[0].map(row => row.name)));
-        const scope = phase === 'ACTION' ? page.locator('#controls-panel-spells .prepared')
+        const scope = phase === 'ACTION' ? page.locator('#controls-panel-actions .prepared')
           : page.locator(phase === 'PREPARATION' ? '.preparation-panel .cards' : '.phase-panel .cards');
         for (const [index, batch] of batches.entries()) {
           if (index) wire.update(presentation(base, phase, batch.map(row => row.name)));

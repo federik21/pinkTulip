@@ -1,10 +1,13 @@
 import type { Card, GameState, PlayerId } from '@brw/game-engine';
+import { getDarkSide } from '@brw/game-engine';
 import type { ActionHistory } from './action-history';
 
 const hiddenCard = (index: number): Card => ({ id:`hidden-${index}`, name:'Hidden spell', kind:'SPELL', effects:[], range:0, target:'MODEL' });
 
 export function publicState(game: GameState, viewer: PlayerId | null, history: ActionHistory): GameState {
  const copy=structuredClone(game);
+ // The verbose trace can be long; clients fetch it on demand through the extended-log download.
+ delete copy.trace;
  if(game.sandbox) {
   // One client controls all four dummy mages, so nothing is private.
   copy.history=history.status(game,viewer);copy.eventDeck=[];copy.questDeck=[];
@@ -31,6 +34,9 @@ export function publicState(game: GameState, viewer: PlayerId | null, history: A
   ? active : {id:active.id,playerId:active.playerId,card:{...hiddenCard(i),
    ...(active.card.spellType ? {spellType:active.card.spellType} : {})}});
  for(const p of copy.players) {
+  // Counts only; the quest cards themselves stay private to the owner.
+  const held=[...(p.quest?[p.quest]:[]),...p.additionalQuests];
+  p.questSummary={ongoing:held.filter(q=>!q.completed).length,completed:held.filter(q=>q.completed&&!q.claimed).length};
   // The school choice and personal discard are public. Future personal cards
   // stay hidden even from their owner; only the owner's hand is private-visible.
   p.personalDeck=p.personalDeck.map((_,i)=>hiddenCard(i));
@@ -40,7 +46,13 @@ export function publicState(game: GameState, viewer: PlayerId | null, history: A
   delete p.studyCardIds;
   p.hand=p.hand.map((_,i)=>hiddenCard(i)); p.quest=null;p.additionalQuests=[];
   for(const key of ['rapid','slot1','slot2','slot3'] as const) {
-   if(p.prepared[key]) p.prepared[key]={card:hiddenCard(0),used:p.prepared[key]!.used};
+   // Slot state (spent, light or dark face) is public; the card itself is not.
+   // A spent spell has been cast openly, so only its element is also shown.
+   const slot=p.prepared[key];
+   if(slot) {
+    const element=slot.used?(slot.side==='DARK'?getDarkSide(slot.card).element:slot.card.element):undefined;
+    p.prepared[key]={card:{...hiddenCard(0),...(element?{element}:{})},used:slot.used,...(slot.side?{side:slot.side}:{})};
+   }
   }
  }
  return copy;

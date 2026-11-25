@@ -1,6 +1,6 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import { addPlayerToLobby, applyAction, createGame, createSandboxGame, GameRuleError, GameState, PlayerId, MAX_MAGES } from '@brw/game-engine';
+import { addPlayerToLobby, applyAction, buildExtendedLog, createGame, createSandboxGame, GameRuleError, GameState, PlayerId, MAX_MAGES } from '@brw/game-engine';
 import { ActionHistory } from './action-history';
 import { publicState } from './public-state';
 import { isSavable, saveFileFromEnv, SessionStore } from './session-store';
@@ -155,6 +155,9 @@ wss.on('connection',ws=>{
    if(!room || !room.clients.has(c) || !room.game.players.some(p=>p.id===c.playerId&&p.connected))throw new GameRuleError('Join a room first');
    if(msg.type==='SET_AI_SPEED') {
     botsFor(room).slow=msg.slow===true;return;
+   }
+   if(msg.type==='REQUEST_EXTENDED_LOG') {
+    send(c,{type:'EXTENDED_LOG',requestId,roomId:room.id,lines:buildExtendedLog(room.game)});return;
    }
    if(msg.type==='SAVE_SESSION') {
     if(!store)throw new GameRuleError('Saving is not enabled on this server (set SAVE_FILE).');

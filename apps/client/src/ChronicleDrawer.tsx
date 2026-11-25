@@ -20,7 +20,18 @@ export function highlightMages(entry:string,players:{id:string;name:string}[]):R
  return parts;
 }
 
-export function ChronicleDrawer({open,entries,players,onClose}:{open:boolean;entries:string[];players:{id:string;name:string}[];onClose:()=>void}) {
+// Saves the extended log as a plain-text file; the server supplies the lines (Chronicle plus engine detail).
+export function downloadExtendedLog(roomId:string,lines:string[]) {
+ const stamp=new Date().toISOString();
+ const text=[`Black Rose Wars full log · room ${roomId} · ${stamp}`,'Numbered lines are Chronicle entries; indented lines are engine detail written just before the next numbered entry.','',...lines,''].join('\n');
+ const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+ const link=document.createElement('a');
+ link.href=url;link.download=`brw-log-${roomId.replace(/[^\w-]+/g,'_')}-${stamp.slice(0,19).replace(/[:T]/g,'-')}.txt`;
+ document.body.appendChild(link);link.click();link.remove();
+ window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+export function ChronicleDrawer({open,entries,players,onClose,onDownload,downloading=false}:{open:boolean;entries:string[];players:{id:string;name:string}[];onClose:()=>void;onDownload:()=>void;downloading?:boolean}) {
  const ref=useRef<HTMLDialogElement>(null);
  useEffect(()=>{
   if(!open)return;
@@ -40,7 +51,7 @@ export function ChronicleDrawer({open,entries,players,onClose}:{open:boolean;ent
   onClick={event=>{if(event.target===event.currentTarget)onClose();}}>
   <section className="log-panel" onClick={event=>event.stopPropagation()}>
    <div className="drawer-heading"><div><span className="eyebrow">The lodge’s memory</span><h2 id="chronicle-title">Chronicle</h2></div><button type="button" autoFocus aria-label="Close Chronicle" onClick={onClose}>✕ Close</button></div>
-   <p className="hint">Latest events first · live updates</p>
+   <div className="drawer-tools"><p className="hint">Latest events first · live updates</p><button type="button" className="download-log" disabled={downloading} onClick={onDownload}>{downloading?'Preparing…':'Download full log'}</button></div>
    <div className="log" role="log" aria-label="Lodge events" tabIndex={0}>{entries.slice(-45).reverse().map((entry,i)=><div key={`${entries.length-i}`}><span aria-hidden="true">✧</span><p className="log-text">{highlightMages(entry,players)}</p></div>)}</div>
   </section>
  </dialog>;

@@ -23,8 +23,8 @@ test('sandbox: color mages, any spell, quests, events and rooms', async ({ page 
   const load = panel.getByRole('button', { name: /^Load .* light side$/ }).first();
   await expect(load).toBeVisible();
   await load.click();
-  await page.getByRole('button', { name: 'Open spells', exact: true }).click();
-  await expect(page.locator('#controls-panel-spells .cards.prepared > *').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Open actions', exact: true }).click();
+  await expect(page.locator('#controls-panel-actions .cards.prepared > *').first()).toBeVisible();
   await page.getByRole('button', { name: 'Close controls', exact: true }).click();
 
   // Quests.
