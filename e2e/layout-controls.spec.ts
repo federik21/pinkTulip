@@ -175,7 +175,7 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
       await expect(page.locator('.evocation-phase')).toContainText('Blue Seer is controlling their evocations.');
       await expect(page.locator('#retinue-p1')).toBeVisible(); await expect(ownActivation(page)).toBeDisabled();
       await expect(page.locator('#retinue-p2')).toBeHidden();
-      await expect(page.locator('.player[open]')).toHaveCount(2);
+      await expect(page.locator('.player[data-open="true"]')).toHaveCount(2);
       const activePeer = structuredClone(peer);
       activePeer.evocationActivation = { playerId: 'p2', evocationId: 'peer-model', movesRemaining: 2, returnToAction: false };
       wire.update(activePeer); await expect(page.locator('.evocation-controls')).toHaveCount(0);
@@ -186,9 +186,8 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
       await expect(page.locator('.evocation-controls')).toContainText('2 movement remaining.');
       await expect(page.locator('.evocation-controls').getByRole('button', { name: /^Cadaver attack Blue Seer/ })).toBeEnabled();
       await viewRetinue(page, 'p1'); await expect(page.getByRole('button', { name: 'Close controls', exact: true })).toBeFocused();
-      const summary = page.locator('.player[data-player-id="p1"] summary');
-      await summary.focus(); await page.keyboard.press('Space');
-      await expect(page.locator('.player[data-player-id="p1"]')).not.toHaveAttribute('open');
+      await page.locator('.player[data-player-id="p1"] .mage-disclosure-hint').focus(); await page.keyboard.press('Space');
+      await expect(page.locator('.player[data-player-id="p1"]')).toHaveAttribute('data-open', 'false');
       await expect(page.locator('#retinue-p1')).toBeVisible();
       const show = page.getByRole('button', { name: 'Show evocations for Blue Seer (1)', exact: true });
       await expect(show).toHaveAttribute('aria-expanded', 'false'); await show.click();
@@ -275,9 +274,9 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
 
     test('default-open full rosters expose public types and unused-spell counts without foreign card identities or bindings', async ({ page }) => {
       const game = fixture(), wire = await mount(page, game);
-      await expect(page.locator('.player')).toHaveCount(2); await expect(page.locator('.player[open]')).toHaveCount(2);
+      await expect(page.locator('.player')).toHaveCount(2); await expect(page.locator('.player[data-open="true"]')).toHaveCount(2);
       for (const p of game.players) {
-        const mage = page.locator(`.player[data-player-id="${p.id}"]`), summary = mage.locator('summary');
+        const mage = page.locator(`.player[data-player-id="${p.id}"]`), summary = mage.locator('.mage-summary');
         await expect(summary.locator('.critical-attributes dt')).toHaveText('Cards');
         await expect(summary.locator('.critical-attributes dd')).toHaveText(`${p.hand.length}/7`);
         await expect(summary.locator('.player-stats')).toHaveText('⚡ 2 tokens');
@@ -299,10 +298,10 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
         await expect(mage.locator('.secondary-attributes dd')).toHaveText(['10', '2', '2', '2']);
         await expect(mage.locator('[title="Available cubes"]')).toHaveText(`◆ ${p.cubes.available} available`);
         await expect(mage.locator('.cube-pool')).toContainText(`On mages: ${p.cubes.onWizard}`);
-        await summary.focus(); await page.keyboard.press('Space'); await expect(mage).not.toHaveAttribute('open');
+        await mage.locator('.mage-disclosure-hint').focus(); await page.keyboard.press('Space'); await expect(mage).toHaveAttribute('data-open', 'false');
         await expect(mage.locator('.mage-secondary')).toBeHidden();
         await expect(mage.getByLabel(`${p.name} spells remaining`, { exact: true })).toBeVisible();
-        await page.keyboard.press('Enter'); await expect(mage).toHaveAttribute('open', '');
+        await page.keyboard.press('Enter'); await expect(mage).toHaveAttribute('data-open', 'true');
       }
       await selectSpells(page);
       await expect(page.locator('.own-spell strong')).toHaveText(['Threshold Snare', 'Thorn Retort']);
@@ -328,9 +327,9 @@ for (const viewport of [{ width: 1440, height: 1200 }, { width: 390, height: 844
       await expect(page.getByLabel('Blue Seer active magic', { exact: true })).toHaveText('Trap: 0 · Protection: 1');
       await expect(page.getByLabel('Rose Warden spells remaining', { exact: true })).toHaveText('Spells left: 0');
       await expect(page.getByLabel('Blue Seer spells remaining', { exact: true })).toHaveText('Spells left: 0');
-      await expect(page.locator('.player[data-player-id="p2"] summary .critical-attributes dd')).toHaveText('2/7');
-      await expect(page.locator('.player[data-player-id="p2"] summary .player-stats')).toHaveText('⚡ 1 tokens');
-      await expect(page.locator('.player[open]')).toHaveCount(2); expect(wire.commands).toEqual([]);
+      await expect(page.locator('.player[data-player-id="p2"] .mage-summary .critical-attributes dd')).toHaveText('2/7');
+      await expect(page.locator('.player[data-player-id="p2"] .mage-summary .player-stats')).toHaveText('⚡ 1 tokens');
+      await expect(page.locator('.player[data-open="true"]')).toHaveCount(2); expect(wire.commands).toEqual([]);
     });
 
     test('sticky turn banner carries Undo, Redo and End turn (0/2 disabled, enabled from 1/2), only on your turn', async ({ page }) => {

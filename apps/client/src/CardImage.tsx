@@ -6,21 +6,21 @@ import { getCardImage } from './cardImages';
 const CARD_RATIO = 744 / 1040;
 type Anchor = { left: number; right: number; top: number; height: number };
 
-function previewWidth(): number {
- return Math.max(120, Math.min(380, window.innerWidth - 24, (window.innerHeight - 24) * CARD_RATIO));
+function previewWidth(ratio: number): number {
+ return Math.max(120, Math.min(380, window.innerWidth - 24, (window.innerHeight - 24) * ratio));
 }
 
-function zoomStyle(anchor: Anchor): React.CSSProperties {
- const width = previewWidth();
- const height = width / CARD_RATIO;
+function zoomStyle(anchor: Anchor, ratio: number): React.CSSProperties {
+ const width = previewWidth(ratio);
+ const height = width / ratio;
  const left = anchor.right + 12 + width <= window.innerWidth - 8 ? anchor.right + 12 : Math.max(8, anchor.left - 12 - width);
  const top = Math.min(Math.max(8, anchor.top + anchor.height / 2 - height / 2), Math.max(8, window.innerHeight - height - 8));
  return { left, top, width };
 }
 
-function centeredZoomStyle(): React.CSSProperties {
- const width = previewWidth();
- const height = width / CARD_RATIO;
+function centeredZoomStyle(ratio: number): React.CSSProperties {
+ const width = previewWidth(ratio);
+ const height = width / ratio;
  return { left: Math.max(8, (window.innerWidth - width) / 2), top: Math.max(8, (window.innerHeight - height) / 2), width };
 }
 
@@ -34,6 +34,15 @@ let closeActiveTouchPreview: (() => void) | null = null;
  */
 export function CardImage({ card, side = 'LIGHT', half = false }: { card: Card; side?: SpellSide; half?: boolean }) {
  const image = getCardImage(card);
+ if (!image) return null;
+ const dark = side === 'DARK' && !card.lightOnly;
+ return <ScanImage image={image} alt={`${card.name}${dark ? ' (dark side)' : ''}`} dark={dark} half={half} />;
+}
+
+type ScanImageProps = { image: { thumb: string; large: string }; alt: string; dark?: boolean; half?: boolean; className?: string; ratio?: number };
+
+/** Scanned card picture with the shared hover/touch zoom. */
+export function ScanImage({ image, alt, dark = false, half = false, className = 'card-image', ratio = CARD_RATIO }: ScanImageProps) {
  const [anchor, setAnchor] = useState<Anchor | null>(null);
  const [touchPreview, setTouchPreview] = useState(false);
  const frameRef = useRef<HTMLSpanElement>(null);
@@ -58,13 +67,10 @@ export function CardImage({ card, side = 'LIGHT', half = false }: { card: Card; 
   };
  }, [touchPreview]);
 
- if (!image) return null;
- const dark = side === 'DARK' && !card.lightOnly;
- const alt = `${card.name}${dark ? ' (dark side)' : ''}`;
  const zoomImage = <img src={image.large} alt="" className={dark ? 'is-dark' : undefined} draggable={false} />;
  return <span
   ref={frameRef}
-  className={`card-image${half ? ' is-half' : ''}${dark ? ' is-dark' : ''}`}
+  className={`${className}${half ? ' is-half' : ''}${dark ? ' is-dark' : ''}`}
   data-card-side={dark ? 'DARK' : 'LIGHT'}
   onPointerDown={event => { pointerTypeRef.current = event.pointerType; }}
   onPointerEnter={event => {
@@ -89,7 +95,7 @@ export function CardImage({ card, side = 'LIGHT', half = false }: { card: Card; 
   }}
  >
   <img src={image.thumb} alt={alt} draggable={false} loading="lazy" />
-  {anchor && createPortal(<div className="card-zoom" role="presentation" style={zoomStyle(anchor)}>{zoomImage}</div>, document.body)}
-  {touchPreview && createPortal(<div className="card-zoom" role="presentation" style={centeredZoomStyle()}>{zoomImage}</div>, document.body)}
+  {anchor && createPortal(<div className="card-zoom" role="presentation" style={zoomStyle(anchor, ratio)}>{zoomImage}</div>, document.body)}
+  {touchPreview && createPortal(<div className="card-zoom" role="presentation" style={centeredZoomStyle(ratio)}>{zoomImage}</div>, document.body)}
  </span>;
 }

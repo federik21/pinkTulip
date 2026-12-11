@@ -47,6 +47,10 @@ export class SessionStore {
    if (rooms.length !== parsed.rooms.length) console.error(`Session store: skipped ${parsed.rooms.length - rooms.length} invalid saved room(s).`);
    for (const room of rooms) {
     upgradeLegacyCards(room.game);
+    // A decision nobody seated can answer (e.g. one once routed to the Black Rose) would freeze the battle.
+    // Paused states are pre-action snapshots, so dropping it lets the acting mage retry the action.
+    const decision = room.game.pendingDecision;
+    if (decision && !room.game.players.some(player => player.id === decision.playerId)) delete room.game.pendingDecision;
     for (const player of room.game.players) player.connected = player.isBot === true;
    }
    return rooms;

@@ -119,6 +119,15 @@ it('treats unusable save files safely and only stores battles in progress', () =
  expect(existsSync(file)).toBe(false);
 });
 
+it('drops a saved decision that no seated mage can answer so the battle can continue', () => {
+ const file = join(tempDir(), 'orphan-decision.json');
+ const game = { ...addPlayerToLobby(createGame(1)), phase:'ACTION' as const,
+  pendingDecision:{ kind:'CHOICE' as const, playerId:'black-rose', key:'k', prompt:'Keep one upgrade', optional:false, options:[] } };
+ new SessionStore(file, () => [{ id:'orphan', game }]).flush();
+ const [loaded] = new SessionStore(file, () => []).load();
+ expect(loaded.game.pendingDecision).toBeUndefined();
+});
+
 it('restores infinite spell ranges from JSON saves and permits off-axis targeting', () => {
  const file = join(tempDir(), 'infinite-range.json');
  const game = createGame(2);game.phase='ACTION';game.round=1;game.currentPlayerId='p1';

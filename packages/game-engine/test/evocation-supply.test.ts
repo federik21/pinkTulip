@@ -1,7 +1,7 @@
 import { mainEffects } from '../src/cards';
 import { describe, expect, it } from 'vitest';
-import { applyAction, createAgonyDeck, createGame, EVOCATION_MODEL_LIMITS, evocationAttack, getEvocationSupply, moment, summonEvocation } from '../src';
-import type { GameState } from '../src';
+import { applyAction, createAgonyDeck, createGame, createShamanicDeck, EVOCATION_MODEL_LIMITS, evocationAttack, getEvocationSupply, moment, spellFilterAllows, summonEvocation } from '../src';
+import type { Card, GameState } from '../src';
 
 const origin={q:0,r:0};
 function fixture():GameState {
@@ -13,8 +13,8 @@ function fixture():GameState {
 
 describe('shared evocation model supplies',()=>{
  it('starts with the listed shared supplies, including five Totems',()=>{
-  expect(EVOCATION_MODEL_LIMITS).toEqual({SUCCUBUS:3,CADAVER:6,COLOSSUS:3,NIGREDO:3,UMBRA:9,TOTEM:5});
-  expect(getEvocationSupply(fixture())).toEqual({SUCCUBUS:3,CADAVER:6,COLOSSUS:3,NIGREDO:3,UMBRA:9,TOTEM:5});
+  expect(EVOCATION_MODEL_LIMITS).toEqual({SUCCUBUS:3,CADAVER:6,COLOSSUS:3,NIGREDO:3,UMBRA:9,TOTEM:5,ALBEDO:1,ANCESTRAL_TOTEM:1,MYSTIC_TOTEM:1});
+  expect(getEvocationSupply(fixture())).toEqual({SUCCUBUS:3,CADAVER:6,COLOSSUS:3,NIGREDO:3,UMBRA:9,TOTEM:5,ALBEDO:1,ANCESTRAL_TOTEM:1,MYSTIC_TOTEM:1});
  });
  it.each(['SUCCUBUS','CADAVER'] as const)('enforces the global %s supply across different owners',kind=>{
   const s=fixture(),limit=EVOCATION_MODEL_LIMITS[kind];
@@ -28,10 +28,10 @@ describe('shared evocation model supplies',()=>{
  it('keeps the per-mage three-model cap separate from both shared supplies',()=>{
   const s=fixture(),p=s.players[0];
   summonEvocation(s,p,'CADAVER',origin);summonEvocation(s,p,'SUCCUBUS',origin);summonEvocation(s,p,'CADAVER',origin);
-  expect(getEvocationSupply(s)).toEqual({SUCCUBUS:2,CADAVER:4,COLOSSUS:3,NIGREDO:3,UMBRA:9,TOTEM:5});
+  expect(getEvocationSupply(s)).toEqual({SUCCUBUS:2,CADAVER:4,COLOSSUS:3,NIGREDO:3,UMBRA:9,TOTEM:5,ALBEDO:1,ANCESTRAL_TOTEM:1,MYSTIC_TOTEM:1});
   expect(summonEvocation(s,p,'SUCCUBUS',origin)).toBeUndefined();
   expect(summonEvocation(s,p,'CADAVER',origin)).toBeUndefined();
-  expect(getEvocationSupply(s)).toEqual({SUCCUBUS:2,CADAVER:4,COLOSSUS:3,NIGREDO:3,UMBRA:9,TOTEM:5});
+  expect(getEvocationSupply(s)).toEqual({SUCCUBUS:2,CADAVER:4,COLOSSUS:3,NIGREDO:3,UMBRA:9,TOTEM:5,ALBEDO:1,ANCESTRAL_TOTEM:1,MYSTIC_TOTEM:1});
   expect(summonEvocation(s,s.players[1],'SUCCUBUS',origin)).toBeDefined();
  });
  it.each(['SUCCUBUS','CADAVER'] as const)('returns a destroyed %s to supply for another mage',kind=>{
@@ -53,7 +53,7 @@ describe('shared evocation model supplies',()=>{
   const s=fixture();
   const e=summonEvocation(s,s.players[0],'SUCCUBUS',origin)!;delete e.kind;
   e.name='Renamed servant';
-  expect(getEvocationSupply(s)).toEqual({SUCCUBUS:2,CADAVER:6,COLOSSUS:3,NIGREDO:3,UMBRA:9,TOTEM:5});
+  expect(getEvocationSupply(s)).toEqual({SUCCUBUS:2,CADAVER:6,COLOSSUS:3,NIGREDO:3,UMBRA:9,TOTEM:5,ALBEDO:1,ANCESTRAL_TOTEM:1,MYSTIC_TOTEM:1});
   s.evocations=Array.from({length:4},(_,i)=>({...e,id:`legacy-${i}`}));
   expect(getEvocationSupply(s).SUCCUBUS).toBe(0);
  });
@@ -109,5 +109,44 @@ describe('blank Cadaver effect',()=>{
   succubus.damageCubes=2;
   expect(evocationAttack(succubus)).toBe(3);
   expect(succubus.ability).toBe('SOUL_TITHE');
+ });
+});
+
+describe('forgotten evocations',()=>{
+ const asForgotten=(s:GameState,kind:'ALBEDO'|'ANCESTRAL_TOTEM'|'MYSTIC_TOTEM')=>{
+  const e=summonEvocation(s,s.players[0],'CADAVER',origin)!;
+  return Object.assign(e,{kind,name:kind==='ALBEDO'?'Albedo':kind==='ANCESTRAL_TOTEM'?'Ancestral Totem':'Mystic Totem',archetype:kind==='ALBEDO'?'CONSTRUCT':'ALTAR',movement:kind==='ALBEDO'?2:0,attack:kind==='ALBEDO'?5:0,health:kind==='ALBEDO'?4:7});
+ };
+ it('refuses to summon forgotten evocations outside a forgotten spell',()=>{
+  const s=fixture();
+  expect(summonEvocation(s,s.players[0],'ALBEDO',origin)).toBeUndefined();
+  expect(s.log.at(-1)).toMatch(/only be summoned by a forgotten spell/);
+  expect(getEvocationSupply(s).ALBEDO).toBe(1);
+ });
+ it('keeps Albedo out of every spell target',()=>{
+  const s=fixture(),albedo=asForgotten(s,'ALBEDO'),anySpell={effects:[]} as unknown as Card;
+  expect(spellFilterAllows(anySpell,'p1',{playerId:'p1',evocation:albedo})).toBe(false);
+  expect(spellFilterAllows(anySpell,'p1',{playerId:'p1',evocation:{...albedo,kind:'SUCCUBUS'}})).toBe(true);
+ });
+ it('blocks removal spells from non-forgotten cards but not from forgotten ones',()=>{
+  const s=fixture(),totem=asForgotten(s,'ANCESTRAL_TOTEM');
+  const pyre=createShamanicDeck('shamanic','shamanic').find(c=>c.name==='Pyre Spirit')!;
+  const target={playerId:'p1',evocation:totem};
+  expect(spellFilterAllows({...pyre,targetFilter:{}},'p1',target)).toBe(false);
+  expect(spellFilterAllows({...pyre,targetFilter:{},powerful:true},'p1',target)).toBe(true);
+ });
+ it('gives the controller 1 VP when an Ancestral Totem activates and finishes the activation',()=>{
+  const s=fixture(),totem=asForgotten(s,'ANCESTRAL_TOTEM');
+  const result=applyAction(s,{type:'ACTIVATE_EVOCATION',playerId:'p1',evocationId:totem.id});
+  expect(result.players[0].victoryPoints).toBe(1);
+  expect(result.evocationActivation ?? null).toBeNull();
+ });
+ it('lets the controller choose the room for a Mystic Totem to place 3 instability',()=>{
+  const s=fixture(),totem=asForgotten(s,'MYSTIC_TOTEM');
+  const pending=applyAction(s,{type:'ACTIVATE_EVOCATION',playerId:'p1',evocationId:totem.id});
+  const decision=pending.pendingDecision!;
+  const room=pending.board.rooms.find(r=>r.id===decision.options[0].id)!;
+  const result=applyAction(pending,{type:'RESPOND_CHOICE',playerId:'p1',key:decision.key,choiceId:room.id});
+  expect(result.board.rooms.find(r=>r.id===room.id)!.instability).toBe(room.instability+3);
  });
 });

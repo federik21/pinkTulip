@@ -63,7 +63,7 @@ describe('sandbox mode',()=>{
   const dark=catalog.find(c=>c.darkSide&&!c.lightOnly)!;
   g=give(g,'p2',dark.id,{face:'DARK',slot:'rapid'});
   expect(g.players[1].prepared.rapid?.side).toBe('DARK');
-  const powerful=catalog.find(c=>c.powerful)!;
+  const powerful=catalog.find(c=>c.powerful&&c.lightOnly)!;
   expect(()=>give(g,'p2',powerful.id,{face:'DARK'})).toThrow(GameRuleError);
   expect(()=>give(g,'p2','missing-card')).toThrow(GameRuleError);
  });

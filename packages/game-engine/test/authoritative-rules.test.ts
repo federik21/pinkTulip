@@ -162,11 +162,17 @@ describe('endgame timing, majorities and deterministic victory',()=>{
   const g=actionFixture();g.round=round;player(g).victoryPoints=29;player(g).kills=9;g.firstPlayerId='p1';
   const n=settle(g);expect(n.phase).toBe('CLEANUP');expect(n.endgameScored).toBe(false);expect(player(n).victoryPoints).toBe(29);
  });
- it.each([3,4])('ends at Cleanup on round %i without requiring 30 VP, awards no zero-count prizes',round=>{
+ it.each(['p1',BLACK_ROSE_ID])('ends after the current round when %s reaches 30 VP',competitor=>{
+  const g=actionFixture();g.round=2;
+  if(competitor===BLACK_ROSE_ID)g.blackRose.victoryPoints=30;
+  else player(g,competitor).victoryPoints=30;
+  const n=settle(g);
+  expect(n.phase).toBe('GAME_OVER');expect(n.endgameScored).toBe(true);expect(n.round).toBe(2);
+ });
+ it.each([3,4])('has no round limit: Cleanup on round %i below 30 VP continues the game',round=>{
   const g=actionFixture();g.round=round;g.firstPlayerId='p2';const n=settle(g);
-  expect(n.phase).toBe('GAME_OVER');expect(n.endgameScored).toBe(true);expect(n.winner).toBe('p2');
-  expect(n.players.map(p=>p.victoryPoints)).toEqual([0,1,0,0]);expect(n.blackRose).toMatchObject({victoryPoints:0,kills:0,trophies:[]});
-  expect(n.log.filter(l=>l.includes('endgame')&&l.includes('majority'))).toEqual([]);
+  expect(n.phase).toBe('CLEANUP');expect(n.endgameScored).toBe(false);expect(n.winner).toBeFalsy();
+  expect(n.players.map(p=>p.victoryPoints)).toEqual([0,0,0,0]);
  });
  it('breaks equal final scores by solved quests, then trophies, then the crown before Black Rose',()=>{
   const players=[
@@ -182,7 +188,7 @@ describe('endgame timing, majorities and deterministic victory',()=>{
    {id:'p1',victoryPoints:30,questsCompleted:1,trophies:['p4'],firstPlayer:false},
   ]);
  });
- it('waits for the last free evocation before resolving a 30-point or round-limit endgame',()=>{
+ it('waits for the last free evocation before resolving a 30-point endgame',()=>{
   let g=actionFixture(2);g.round=3;player(g).victoryPoints=30;
   g.evocations=[{id:'last-model',number:1,playerId:'p1',name:'Cadaver',archetype:'UNDEAD',movement:2,attack:2,health:2,passive:'WOUNDED_FURY',position:{q:0,r:0},damageCubes:0,damageByPlayer:{},activated:false}];
   g=settle(g);expect(g.phase).toBe('EVOCATION');expect(g.endgameScored).toBe(false);

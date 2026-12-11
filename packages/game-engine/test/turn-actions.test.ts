@@ -51,11 +51,11 @@ describe('two shared turn actions',()=>{
  });
 
  it('counts each prepared powerful cast toward the same two-action limit',()=>{
-  let g=fixture();const powers=g.powerfulDeck.splice(0,2);
+  let g=fixture();const powers=['Arcane Barrage','Killer Fog'].map(name=>g.powerfulDeck.splice(g.powerfulDeck.findIndex(c=>c.name===name),1)[0]);
   for(const [i,slot] of (['slot1','rapid'] as const).entries())g.players[0].prepared[slot]={card:powers[i],used:false};
   for(const slot of ['slot1','rapid'] as const) {
    const card=g.players[0].prepared[slot]!.card;
-   g=applyAction(g,{type:'CAST_SPELL',playerId:'p1',slot,roomId:'room-0,0',...(card.target==='MODEL'?{dummy:true}:{})});
+   g=applyAction(g,{type:'CAST_SPELL',playerId:'p1',slot,roomId:'room-0,0',...(card.target!=='ROOM'?{dummy:true}:{})});
   }
   expect(g.currentPlayerId).toBe('p2');expect(g.players[0].actionTokens).toBe(2);
   expect(g.removedCards.map(c=>c.id)).toEqual(powers.map(c=>c.id));

@@ -132,6 +132,16 @@ describe('Shamanic school',()=>{
   expect(result.players[0].quest).toMatchObject({completed:true,progress:2});
  });
 
+ it('explains when Astral Path cannot pay the moon-level VP cost',()=>{
+  const s=fixture(),p=s.players[0],card=createShamanicDeck('shamanic','shamanic').find(c=>c.name==='Astral Path')!;
+  s.moon=1;p.victoryPoints=0;
+  p.quest={id:'active-quest',name:'Active quest',description:'',kind:'REBUILD',amount:2,reward:2,progress:0,completed:false,claimed:false};
+  p.prepared.rapid={card,used:false};
+  const result=applyAction(s,{type:'CAST_SPELL',playerId:'p1',slot:'rapid'});
+  expect(result.players[0].quest).toMatchObject({completed:false,progress:0});
+  expect(result.log).toContain(`Astral Path: ${p.name} needs 1 VP to complete a quest in moon 1 but has 0; no quest is completed.`);
+ });
+
  it('lets Wind Spirit choose two grimoire cards, then shuffles the remaining deck',()=>{
   const s=fixture(),p=s.players[0],cards=createShamanicDeck('shamanic','shamanic');
   const windSpirit=cards.find(c=>c.name==='Wind Spirit')!;

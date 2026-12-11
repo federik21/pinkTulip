@@ -1,6 +1,6 @@
 import { mainEffects } from '../src/cards';
 import { describe, expect, it } from 'vitest';
-import { applyAction, createGame, createTechnomancyDeck, EVOCATION_TYPES, evocationAttack, getEvocationSupply, getUpgradeSupply, summonEvocation } from '../src';
+import { applyAction, BLACK_ROSE_ID, createGame, createTechnomancyDeck, EVOCATION_TYPES, evocationAttack, getEvocationSupply, getUpgradeSupply, summonEvocation } from '../src';
 import type { Card, GameState } from '../src';
 
 const card=(name:string):Card=>({...createTechnomancyDeck('t','technomancy').find(c=>c.name===name)!,id:`t-${name}`});
@@ -35,6 +35,17 @@ describe('Technomancy school',()=>{
   expect(up).toMatchObject({upgrade:'MUSCULAR_IMPLANT',health:3});
   expect(evocationAttack(up)).toBe(3);
   expect(getUpgradeSupply(after).MUSCULAR_IMPLANT).toBe(2);
+ });
+ it('lets the caster pick which upgrade a Black Rose Umbra keeps, since the BR cannot decide',()=>{
+  const s=fixture();
+  s.evocations.push({id:'umbra',playerId:BLACK_ROSE_ID,assignedTo:'p2',slot:1,number:1,kind:'UMBRA',name:'Umbra',archetype:'NIGHTMARE',movement:0,attack:1,health:2,position:{q:0,r:0},damageCubes:0,damageByPlayer:{},activated:true,upgrade:'REGENERATING_ICHOR'});
+  arm(s,'Acid Blood');
+  const paused=castOn(s,'umbra');
+  expect(paused.pendingDecision).toMatchObject({kind:'CHOICE',playerId:'p1'});
+  const kept=choose(paused,'REGENERATING_ICHOR');
+  expect(kept.pendingDecision).toBeFalsy();
+  expect(kept.evocations.find(e=>e.id==='umbra')!.upgrade).toBe('REGENERATING_ICHOR');
+  expect(kept.log.some(line=>line.includes(`${s.players[0].name} keeps Regenerating ichor`))).toBe(true);
  });
  it('lets the caster control an enemy evocation that attacks its owner without hurting the controller',()=>{
   const s=fixture(),mine=summonEvocation(s,s.players[0],'CADAVER',{q:0,r:0})!,theirs=summonEvocation(s,s.players[1],'CADAVER',{q:0,r:0})!;

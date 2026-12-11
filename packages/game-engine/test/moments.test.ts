@@ -272,7 +272,8 @@ describe('card catalog and legacy saves', () => {
    card.effects.forEach((effect, i) => expect(effect.kind === 'PLACE').toBe(i === 0 && isUnstable(card)));
    expect(getMainMoments(card).some(m => m.effect === 'INSTABILITY' && m.scope === 'CASTER_ROOM')).toBe(false);
   for (const m of getAllMoments(card)) {
-   if('amount' in m)expect(m.amount).toBeGreaterThan(0);
+   // A scaled amount may print a 0 base (e.g. Word of Death: 2 VP per defeated mage).
+   if('amount' in m)expect(m.amount>0||!!m.scale).toBe(true);
   else if(m.effect==='SUMMON'||m.effect==='ACTIVATE_EVOCATION')expect(m.kind).toBeTruthy();
   }
   }

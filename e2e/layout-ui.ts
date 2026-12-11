@@ -160,8 +160,8 @@ export async function assignPreparationCard(page: Page, card: Locator, slot: Pre
 export async function openMageDetails(page: Page, playerId: string) {
   await closeControls(page);
   const mage = page.locator(`.player[data-player-id="${playerId}"]`);
-  if (!await mage.evaluate(element => (element as HTMLDetailsElement).open)) {
-    await mage.locator('summary').click();
+  if (await mage.getAttribute('data-open') !== 'true') {
+    await mage.locator('.mage-disclosure-hint').click();
   }
   await expect(mage.locator('.mage-secondary')).toBeVisible();
   return mage;

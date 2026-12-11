@@ -1,5 +1,12 @@
 import React from 'react';
 import { EVENT_BOARD_SIZE, EventCard, GameState } from '@brw/game-engine';
+import { ScanImage } from './CardImage';
+import { EVENT_CARD_RATIO, getEventImage } from './eventImages';
+
+export function EventImage({ event }: { event: EventCard }) {
+ const image = getEventImage(event);
+ return image ? <ScanImage image={image} alt={event.name} className="card-image event-image" ratio={EVENT_CARD_RATIO} /> : null;
+}
 
 const SLOT_LABELS = ['Newest', 'Next out', 'Leaves next'];
 
@@ -18,7 +25,7 @@ export function EventBoard({ game }: { game: GameState }) {
    {slots.map((event, i) => <li key={i} className={`event-slot${event ? ' occupied' : ''}`} data-slot={i + 1} data-event-id={event?.id}>
     <small className="event-slot-label">{i + 1} · {SLOT_LABELS[i] ?? `Place ${i + 1}`}</small>
     {event
-      ? <><strong>{event.name}{event.crown&&<span className="event-crown" title="Crown: the last player becomes first" aria-label="Crown: the last player becomes first"> ♛</span>}</strong><span className="event-slot-points">{pointsText(event)}</span><span className="hint">{event.description}</span></>
+      ? <><EventImage event={event}/><strong>{event.name}{event.crown&&<span className="event-crown" title="Crown: the last player becomes first" aria-label="Crown: the last player becomes first"> ♛</span>}</strong><span className="event-slot-points">{pointsText(event)}</span><span className="hint">{event.description}</span></>
      : <span className="hint">Empty</span>}
    </li>)}
   </ol>

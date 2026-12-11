@@ -12,7 +12,8 @@ export type JinxName = 'OBLIVION' | 'SLOWNESS' | 'VULNERABILITY' | 'WEAKNESS';
 export type Jinx = { id: string; name: JinxName; cubes: number };
 export type UpgradeName = 'CEREBRAL_IMPLANT' | 'CORROSIVE_PLASMA' | 'MUSCULAR_IMPLANT' | 'REGENERATING_ICHOR' | 'REINFORCED_DERMIS' | 'TENDON_IMPLANT';
 export type Element = 'air' | 'fire' | 'water' | 'earth' | 'evil' | 'good' | 'stars' | 'wild';
-export type DamageOrigin = 'MAGE_PHYSICAL' | 'SPELL' | 'EVOCATION' | 'ROOM' | 'QUEST' | 'NEUTRAL';
+// Also tags what caused a VP change or a cube placement (VP_CHANGED / CUBE_PLACED events); EVENT = an event card.
+export type DamageOrigin = 'MAGE_PHYSICAL' | 'SPELL' | 'EVOCATION' | 'ROOM' | 'QUEST' | 'EVENT' | 'NEUTRAL';
 export type FeedbackTarget = { kind: 'MAGE' | 'EVOCATION' | 'ROOM'; id: string; name: string; roomId?: string };
 export type GameFeedbackEvent = { id: string; round: number; interruptId?: string } & (
  | { kind: 'DAMAGE'; target: FeedbackTarget; sourceId: string; amount: number }
@@ -25,13 +26,15 @@ export type TriggerCondition = { event: TriggerEvent; relation: 'ENEMY' | 'SELF'
  // Independent checks on top of `relation`: whether the event model belongs to the owner, and what kind of model acted.
  modelRelation?: 'ENEMY' | 'SELF'; actorKind?: 'MAGE' | 'EVOCATION';
  // The event model must be a mage carrying at least one jinx.
- modelJinxed?: boolean };
+ modelJinxed?: boolean;
+ // The event amount (VP gained, cubes placed, damage dealt) must be at least this.
+ minAmount?: number };
 // Dynamic Moment amount: amount + each * floor(count / per), the dynamic part capped at `max`.
 // CASTER_* read the resolving mage (the owner for reactions); TARGET_DAMAGE the chosen model's wounds;
 // EVENT_AMOUNT the damage of the triggering event; DAMAGED_BLACK_DAMAGE the BR wounds on every model this effect damaged.
 // REVEALED_ELEMENT counts `element` and wild symbols on the caster's other revealed spells.
 export type TraceEntry = { at: number; text: string };
-export type AmountScale = { from: 'CASTER_BLACK_DAMAGE' | 'CASTER_DAMAGE' | 'TARGET_DAMAGE' | 'EVENT_AMOUNT' | 'DAMAGED_BLACK_DAMAGE' | 'REVEALED_ELEMENT' | 'HEALED' | 'TARGET_NIGHTMARES'; per: number; each: number; max?: number; element?: Element };
+export type AmountScale = { from: 'CASTER_BLACK_DAMAGE' | 'CASTER_DAMAGE' | 'TARGET_DAMAGE' | 'EVENT_AMOUNT' | 'DAMAGED_BLACK_DAMAGE' | 'REVEALED_ELEMENT' | 'HEALED' | 'TARGET_NIGHTMARES' | 'DAMAGED_MODELS' | 'DEFEATED'; per: number; each: number; max?: number; element?: Element };
 // One step of an effect. A Moment is a tagged union (the TypeScript equivalent of
 // a Swift enum with associated values): add a variant with its own payload to
 // teach the engine a new kind of step. A card resolves its moments in array
@@ -110,7 +113,15 @@ export type Moment = (
  // The owner takes the first player token from the target; a target without it loses `amount` VP to the owner instead.
  | { effect: 'STEAL_CROWN_OR_VP'; amount: number }
  // The target mage is defeated (lethal damage from the caster).
- | { effect: 'DEFEAT_TARGET' }
+ // `noRewards`: nobody scores the defeat VP rewards (the trophy still goes to the caster).
+ | { effect: 'DEFEAT_TARGET'; noRewards?: boolean }
+ // The caster picks one option; only that option's moments resolve, in order.
+ | { effect: 'CHOOSE_ONE'; options: { label: string; moments: Moment[] }[] }
+ // The caster places a model standing within `distance` of the target room (outside it) inside the target room.
+ | { effect: 'PULL_INTO_ROOM'; distance: number }
+ | { effect: 'PLACE_TARGET_IN_CASTER_ROOM' }
+ // Draw quests from that moon's deck; they arrive completed and are solved later as a free action.
+ | { effect: 'DRAW_COMPLETED_QUESTS'; amount: number; moon: 2 | 3 }
  // Draw 1 quest per Nightmare in the game, then discard one of the quests just drawn.
  | { effect: 'DRAW_QUESTS_PER_NIGHTMARE' }
  // `single`: the caster picks only one of those Nightmares to activate.
@@ -165,7 +176,9 @@ export type Moment = (
  | { effect: 'IGNORE_DAMAGE'; amount: number }
  // The owner may let one of their evocations suffer the damage just suffered instead (the wounds move over).
  | { effect: 'REDIRECT_DAMAGE' }
-) & { scope?: 'CASTER' | 'CASTER_ROOM' | 'TARGET_ROOM' | 'ALL_MAGES' | 'DAMAGED' | 'MOVED'; when?: MomentCondition; area?: { range: number; choose?: boolean }; magesOnly?: boolean; scale?: AmountScale };
+// OTHER_MAGES: every mage except the caster and the chosen target. CHOSEN_MAGE: one other mage the caster picks (kept for the rest of the effect).
+// ADJACENT_ROOMS: every model in the target room and the rooms within range 1 of it.
+) & { scope?: 'CASTER' | 'CASTER_ROOM' | 'TARGET_ROOM' | 'ALL_MAGES' | 'DAMAGED' | 'MOVED' | 'OTHER_MAGES' | 'CHOSEN_MAGE' | 'ADJACENT_ROOMS'; when?: MomentCondition; area?: { range: number; choose?: boolean }; magesOnly?: boolean; scale?: AmountScale };
 export type MomentEffect = Moment['effect'];
 // An Effect is an ordered list of Moments. Each Moment is applied in full, in order; the parts of a
 // Moment that cannot be applied (even all of them) are skipped and resolution continues with the next
@@ -183,7 +196,9 @@ export type PhysicalMoment = { moment: 'MOVE'; distance: 1 } | { moment: 'ATTACK
 export type PhysicalEffect = { kind: 'EXPLORE' | 'ATTACK'; moments: PhysicalMoment[]; resumeAfterDefeat: false };
 // `choose` makes the instruction one option of a choose-one group: the owner picks an option once, when the
 // first instruction of the group is reached, and only that option's instructions resolve.
-export type TriggeredInstruction = Moment & { target: 'BOUND_MODEL' | 'BOUND_ROOM' | 'EVENT_MODEL' | 'EVENT_ACTOR' | 'EVENT_ROOM' | 'OWNER'; choose?: { group: string; option: string; label: string } };
+export type TriggeredInstruction = Moment & { target: 'BOUND_MODEL' | 'BOUND_ROOM' | 'EVENT_MODEL' | 'EVENT_ACTOR' | 'EVENT_ROOM' | 'OWNER'; choose?: { group: string; option: string; label: string };
+ // Resolves only when the ongoing spell was triggered by this event (for spells with several triggers).
+ onEvent?: TriggerEvent };
 // Enhancement: if the caster's other revealed spells show `requires` symbols, the
 // enhancement moments are added (before or after the printed ones) and may override the target.
 export type Enhancement = { requires: Element[]; moments?: Moment[]; position?: 'BEFORE' | 'AFTER'; target?: SpellTarget; range?: number; suppressReactions?: boolean; text: string };
@@ -199,7 +214,9 @@ export type TargetFilter = { own?: boolean; kind?: EvocationKind; archetype?: 'C
 // Reactive (Trap/Protection) and ongoing dark sides carry their own trigger data; `spellType` defaults to CONTINGENCY.
 export type DarkSide = { moments: Moment[]; range: number; target: SpellTarget; element?: Element; enhancement?: Enhancement; rulesText?: string; spellType?: SpellType; targetFilter?: TargetFilter; trigger?: TriggerCondition; triggerTarget?: Card['triggerTarget']; triggerText?: string; triggerEffects?: TriggeredInstruction[]; ongoing?: Card['ongoing'] };
 // `lightOnly`: the card has no dark side; it can only be prepared and cast as its light side.
-export type Card = { id: string; name: string; kind: 'SPELL'; effects: Effect[]; darkSide?: DarkSide; lightOnly?: boolean; range: number; target: SpellTarget; element?: Element; enhancement?: Enhancement; targetFilter?: TargetFilter; suppressReactions?: boolean; schoolId?: string; powerful?: boolean; spellType?: SpellType; triggerText?: string; rulesText?: string; trigger?: TriggerCondition; triggerTarget?: 'EVENT_MODEL' | 'EVENT_ACTOR' | 'EVENT_ROOM'; triggerSight?: number; targetFrom?: 'EVENT_MODEL'; triggerEffects?: TriggeredInstruction[]; ongoing?: { trigger: TriggerCondition; effects: TriggeredInstruction[] } };
+export type Card = { id: string; name: string; kind: 'SPELL'; effects: Effect[]; darkSide?: DarkSide; lightOnly?: boolean; range: number; target: SpellTarget; element?: Element; enhancement?: Enhancement; targetFilter?: TargetFilter; suppressReactions?: boolean; ignoreProtections?: boolean; schoolId?: string; powerful?: boolean; spellType?: SpellType; triggerText?: string; rulesText?: string; trigger?: TriggerCondition; triggerTarget?: 'EVENT_MODEL' | 'EVENT_ACTOR' | 'EVENT_ROOM'; triggerSight?: number; targetFrom?: 'EVENT_MODEL'; triggerEffects?: TriggeredInstruction[]; ongoing?: OngoingSpell };
+// `anyOf`: further triggers, each firing the effects. `ignoreOtherSpells`: the bound mage ignores every effect of other mages' spells.
+export type OngoingSpell = { trigger?: TriggerCondition; anyOf?: TriggerCondition[]; effects: TriggeredInstruction[]; ignoreOtherSpells?: boolean };
 // `card` is the face that resolves; for a dark side it is the dark-face card and `printed` is the physical card (discarded on retire).
 export type ActiveSpell = { id: string; playerId: string; card: Card; printed?: Card; side?: SpellSide; targetPlayerId?: string; targetEvocationId?: string; roomId?: string; cleanupDestination?: 'HAND' | 'MEMORIES' };
 export type RoomColor = 'crimson' | 'azure' | 'emerald' | 'amber' | 'violet' | 'grey';
@@ -234,7 +251,7 @@ export type PreparedCard = { card: Card; used: boolean; side?: SpellSide };
 export type PreparedCards = { rapid: PreparedCard | null; slot1: PreparedCard | null; slot2: PreparedCard | null; slot3: PreparedCard | null };
 // health is the authoritative maximum HP; damageCubes tracks current wounds.
 export type Wizard = { id: string; playerId: PlayerId; health: number; attack: number; movement: number; damageCubes: number; blackDamage: number; damageByPlayer: Record<PlayerId, number>; damageOrder: PlayerId[]; position: Hex; startingRoomId: RoomId; alive: boolean };
-export type EvocationKind = 'CADAVER' | 'SUCCUBUS' | 'COLOSSUS' | 'NIGREDO' | 'UMBRA' | 'TOTEM';
+export type EvocationKind = 'CADAVER' | 'SUCCUBUS' | 'COLOSSUS' | 'NIGREDO' | 'UMBRA' | 'TOTEM' | 'ALBEDO' | 'ANCESTRAL_TOTEM' | 'MYSTIC_TOTEM';
 export type Evocation = {
  // At most one attached upgrade; health already includes its bonus.
  upgrade?: UpgradeName;

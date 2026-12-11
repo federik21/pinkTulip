@@ -1,5 +1,5 @@
 import React from 'react';
-import { areInSameRoom, evocationAttack, evocationMovement, UPGRADE_LABELS, UPGRADE_RULES, Evocation, EVOCATION_MODEL_LIMITS, getEvocationKind, getEvocationSupply, getMageEvocationCount, getUpgradeSupply, GameAction, GameState, Hex, hexDistance, isInStartingRoom, hexKey } from '@brw/game-engine';
+import { areInSameRoom, evocationAttack, evocationMovement, UPGRADE_LABELS, UPGRADE_RULES, Evocation, EvocationKind, EVOCATION_MODEL_LIMITS, getEvocationKind, getEvocationSupply, getMageEvocationCount, getUpgradeSupply, GameAction, GameState, Hex, hexDistance, isInStartingRoom, hexKey } from '@brw/game-engine';
 import { evocationNumber, mageStyle, ownerName, roomNameAt } from './presentation';
 import { DamageBar } from './DamageBar';
 import { ModelEffects } from './ModelEffects';
@@ -12,7 +12,8 @@ export function targetModels(game:GameState):TargetModel[] {
  ];
 }
 
-export const evocationIcon=(e:Evocation)=>getEvocationKind(e)==='COLOSSUS'?'♜':getEvocationKind(e)==='NIGREDO'?'☿':getEvocationKind(e)==='TOTEM'?'♟':e.archetype==='DEMON'?'♆':'☠';
+export const evocationIcon=(e:Evocation)=>getEvocationKind(e)==='COLOSSUS'||getEvocationKind(e)==='ALBEDO'?'♜':getEvocationKind(e)==='NIGREDO'?'☿':getEvocationKind(e)==='TOTEM'||getEvocationKind(e)==='ANCESTRAL_TOTEM'||getEvocationKind(e)==='MYSTIC_TOTEM'?'♟':e.archetype==='DEMON'?'♆':'☠';
+const FORGOTTEN_ALTAR_RULES:Partial<Record<EvocationKind,string>>={ANCESTRAL_TOTEM:'Altar: when activated, its controller gains 1 VP.',MYSTIC_TOTEM:'Altar: when activated, its controller places 3 instability in any room.'};
 type Props={game:GameState;playerId:string;viewerId:string;enabled:boolean;pending:boolean;send:(action:GameAction)=>void};
 
 export function EvocationSupply({game}:{game:GameState}) {
@@ -46,7 +47,7 @@ export function EvocationsPanel({game,playerId,viewerId,enabled,pending,send}:Pr
    <p className="hint">Activates at the start of the Evocation phase: hits {owner.name} and the evocation in slot {n.slot}.</p></div>)}
   {!evocations.length&&<p>No evocations yet. Each mage may control up to three models; Use tokens to activate existing models.</p>}
   {evocations.map(e=><div className={`evocation-card ${e.id===active?.evocationId?'active-model':''}`} style={mageStyle(e.playerId)} data-owned={isOwn} data-owner-id={e.playerId} data-evocation-id={e.id} key={e.id}>
-    <strong className="evocation-heading"><span className={`evocation-portrait${getEvocationKind(e)==='COLOSSUS'?' big-portrait':''}`} aria-hidden="true">{evocationIcon(e)}</span><span>{e.name} <span className="evocation-number">#{evocationNumber(game,e)}</span></span></strong>
+    <strong className="evocation-heading"><span className={`evocation-portrait${getEvocationKind(e)==='COLOSSUS'||getEvocationKind(e)==='ALBEDO'?' big-portrait':''}`} aria-hidden="true">{evocationIcon(e)}</span><span>{e.name} <span className="evocation-number">#{evocationNumber(game,e)}</span></span></strong>
    <small>{owner.name} · {e.archetype==='DEMON'?'Demon':e.archetype==='CONSTRUCT'?'Construct':e.archetype==='ALTAR'?'Altar':e.archetype==='NIGHTMARE'?'Nightmare':'Undead'} · {roomNameAt(game,e.position)}</small>
   <ModelEffects game={game} viewerId={viewerId} modelId={e.id}/>
    <div className="model-stats"><span>↝ {evocationMovement(e)} movement</span><span>⚔ {evocationAttack(e)} attack</span></div>
@@ -56,7 +57,8 @@ export function EvocationsPanel({game,playerId,viewerId,enabled,pending,send}:Pr
     {e.ability==='ENTRY_SHOCK'&&<p className="hint">Entry shock: inflicts 3 damage on each other mage that enters its room.</p>}
     {e.ability==='ALCHEMY'&&<p className="hint">Alchemy: instead of damaging its target, its controller may place 1 instability or convert 1 cube in its room.</p>}
     {e.ability==='TOTEM'&&<p className="hint">Altar: when activated, heal 1 damage or convert 1 damage on another model within range 1.</p>}
-    {e.ability!=='TOTEM'&&<p className="hint">Attack one enemy model in the same room.</p>}
+    {FORGOTTEN_ALTAR_RULES[getEvocationKind(e)]&&<p className="hint">{FORGOTTEN_ALTAR_RULES[getEvocationKind(e)]}</p>}
+    {e.ability!=='TOTEM'&&!FORGOTTEN_ALTAR_RULES[getEvocationKind(e)]&&<p className="hint">Attack one enemy model in the same room.</p>}
    {e.ability==='SOUL_TITHE'&&<div className="soul-tithe"><p className="hint">Soul Tithe: when {owner.name} takes damage, one of those damage cubes may go on this model instead, wherever it stands.</p>
     <label className="auto-switch"><input type="checkbox" role="switch" aria-label={`Auto Soul Tithe for ${e.name} #${evocationNumber(game,e)}`} checked={!!e.autoAbility} disabled={!isOwn||!enabled||pending} onChange={event=>send({type:'SET_EVOCATION_AUTO',playerId:viewerId,evocationId:e.id,auto:event.target.checked})}/><span>Auto <small>{e.autoAbility?'Takes a cube without asking':'Asks before taking a cube'}</small></span></label></div>}
    {isOwn&&<button disabled={!canActivate||(game.phase==='EVOCATION'&&e.activated)} onClick={()=>send({type:'ACTIVATE_EVOCATION',playerId:viewerId,evocationId:e.id})}>Activate {e.name} #{evocationNumber(game,e)} <small>{game.phase==='EVOCATION'?(e.activated?'Already activated':'Free · once this phase'):'1 token · extra activation'}</small></button>}

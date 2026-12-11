@@ -54,6 +54,7 @@ function slotState(slot:Player['prepared'][keyof Player['prepared']]):{state:'em
 
 export function MageRoster({game,viewerId,actingPlayerId,onViewRetinue}: Props) {
  const [cardsPopup,setCardsPopup]=useState<{playerId:string;kind:'hand'|'discard'}|null>(null);
+ const [expanded,setExpanded]=useState<Record<string,boolean>>({});
  const popupPlayer=cardsPopup?game.players.find(player=>player.id===cardsPopup.playerId):undefined;
  const trophyCounts={...Object.fromEntries(game.players.map(player=>[player.id,player.trophies.length])),[BLACK_ROSE_ID]:game.blackRose.trophies.length};
  const trophyAwards=getContributionAwards(trophyCounts,ENDGAME_REWARDS);
@@ -88,8 +89,11 @@ export function MageRoster({game,viewerId,actingPlayerId,onViewRetinue}: Props) 
   const held=[...(p.quest?[p.quest]:[]),...p.additionalQuests];
   const questSummary=p.questSummary??{ongoing:held.filter(q=>!q.completed).length,completed:held.filter(q=>q.completed&&!q.claimed).length};
 
-    return <details className={`player mage-disclosure ${acting?'active-player':''}`} style={mageStyle(p.id)} data-player-id={p.id} aria-current={acting?'true':undefined} key={p.id}>
-    <summary className="mage-summary">
+  const detailsOpen=!!expanded[p.id];
+
+    // Not <details>: the summary holds buttons (hand, discard), which must not sit inside <summary>.
+    return <article className={`player mage-disclosure ${acting?'active-player':''}`} style={mageStyle(p.id)} data-player-id={p.id} data-open={detailsOpen?'true':'false'} aria-current={acting?'true':undefined} key={p.id}>
+    <div className="mage-summary">
      <div className="player-heading"><span><span className={acting?'acting-mage-icon':''} aria-hidden="true">{MAGE_SYMBOLS[p.id]}</span> {p.name} {p.id===game.firstPlayerId&&<span className="first-player" role="img" aria-label="First player" title="First-player token · +1 VP at endgame">♛</span>} {own&&<small>(you)</small>}<small className="mage-color-name">{MAGE_COLOR_NAMES[p.id]}{p.mageId?` · ${MAGE_DRAFT_POOL.find(mage=>mage.id===p.mageId)?.name??p.mageId}`:''}</small></span><b>{p.victoryPoints}<small> VP</small></b></div>
      <DamageBar game={game} name={p.name} {...p.wizard} />
     <ModelEffects game={game} viewerId={viewerId} modelId={p.id}/>
@@ -99,9 +103,9 @@ export function MageRoster({game,viewerId,actingPlayerId,onViewRetinue}: Props) 
     <span className="quest-trophy-counts" aria-label={`${p.name} quests and trophies`}>Quests: {questSummary.ongoing} ongoing · {questSummary.completed} completed · {p.questsCompleted} solved · Trophies: {p.trophies.length}</span>
     <span className="active-magic-counts" aria-label={`${p.name} active magic`}>Trap: {types.filter(type=>type==='TRAP').length} · Protection: {types.filter(type=>type==='PROTECTION').length}</span>
      <small className={acting?'acting-label':'hint'}>{status}</small>
-     <span className="mage-disclosure-hint hint"><span className="when-closed">Show mage details</span><span className="when-open">Hide mage details</span><span aria-hidden="true">⌄</span></span>
-    </summary>
-    <div className="mage-secondary">
+     <button type="button" className="mage-disclosure-hint hint" aria-expanded={detailsOpen} aria-controls={`mage-details-${p.id}`} onClick={()=>setExpanded(old=>({...old,[p.id]:!old[p.id]}))}><span>{detailsOpen?'Hide':'Show'} mage details<span className="visually-hidden"> for {p.name}</span></span><span aria-hidden="true">⌄</span></button>
+    </div>
+    <div className="mage-secondary" id={`mage-details-${p.id}`} hidden={!detailsOpen}>
      <dl className="mage-attributes secondary-attributes"><div><dt>Max HP</dt><dd>{p.wizard.health}</dd></div><div><dt>Attack</dt><dd>{p.wizard.attack}</dd></div><div><dt>Movement</dt><dd>{getMageMovement(p)}</dd></div><div><dt>Quest limit</dt><dd>{p.questLimit}</dd></div></dl>
      {!!p.jinxes?.length&&<JinxList jinxes={p.jinxes} owner={p.name}/>}
      {segments.length>0&&<div className="contributions damage-contributions">{segments.map(segment=><span key={segment.id} style={{'--mage-color':ownerColor(segment.id)} as React.CSSProperties}>{ownerName(game,segment.id)}: {segment.count}</span>)}</div>}
@@ -112,7 +116,7 @@ export function MageRoster({game,viewerId,actingPlayerId,onViewRetinue}: Props) 
      <p className="hint">Grimoire {p.personalDeck.length} · Personal discard {p.discard.length} · Evocations {evocationCount}/3</p>
     <div className="player-actions"><button className="mini-toggle" aria-label={`View evocations for ${p.name} (${evocationCount})`} aria-controls={`retinue-${p.id}`} onClick={()=>onViewRetinue(p.id)}>View evocations ({evocationCount})</button></div>
     </div>
-   </details>;
+   </article>;
   })}
     <div className="black-rose-score" data-owner-id={BLACK_ROSE_ID} aria-label="BR score"><div className="player-heading"><span>✺ BR</span><b>{game.blackRose.victoryPoints}<small> VP</small></b></div></div>
     <section className="endgame-score-panel" aria-labelledby="endgame-score-heading">

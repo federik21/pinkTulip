@@ -199,7 +199,7 @@ function presentation(base: GameState, phase: PresentationPhase, names: string[]
       // A genuinely cast preparation retains Spent, but not the removed Ready
       // label. Its physical card has already moved to its proper discard.
       player.prepared.rapid = { card: take(game, 'Visceral Fire'), used: false };
-      player.hand.push(take(game, 'Sovereign Wrath'));
+      player.hand.push(take(game, 'Arcane Barrage'));
       game = applyAction(game, { type: 'CAST_SPELL', playerId: 'p1', slot: 'rapid', targetPlayerId: 'p2' });
     }
   } else {
@@ -267,8 +267,8 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
 
         // Nonreactive chips/prose are unchanged, including an ongoing card
         // whose leading When clause must NOT be split as a reactive trigger.
-        const names = phase === 'ACTION' ? ['Peak of Agony', "Pilgrim's Mark", 'Rosefall']
-          : ['Peak of Agony', "Pilgrim's Mark", 'Rosefall', 'Sovereign Wrath'];
+        const names = phase === 'ACTION' ? ['Peak of Agony', "Pilgrim's Mark", 'Moskstraumen']
+          : ['Peak of Agony', "Pilgrim's Mark", 'Moskstraumen', 'Arcane Barrage'];
         wire.update(presentation(base, phase, names, phase === 'ACTION'));
         if (phase === 'ACTION') await selectSpells(page);
         await expect(scope.locator('.spell')).toHaveCount(4);
@@ -283,20 +283,21 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
         await expect(ongoing.locator('.spell-rules')).toHaveText('When you enter a different room, convert the live instability there to your color.');
         await expect(ongoing.locator('.spell-effects > span')).toHaveCount(0);
         await expectSpellType(ongoing.locator('.spell-type'), 'Contingency · Ongoing');
-        const forgotten = spell(page, scope, 'Rosefall');
+        const forgotten = spell(page, scope, 'Moskstraumen');
         await expect(forgotten).toHaveClass(/\bpowerful\b/);
         await expect(forgotten.locator('.spell-trigger')).toHaveCount(0);
-        await expect(forgotten.locator('.spell-effects > span')).toHaveText(['◆ 3 instability', '⚔ Inflict 6 · enemy models in target room']);
+        const pull = '→ Place a model within range 1 inside the target room';
+        await expect(forgotten.locator('.spell-effects > span')).toHaveText([pull, pull, pull, '⚔ Inflict 4 · every model in target room']);
         if (phase === 'ACTION') {
           const spent = spell(page, scope, 'Visceral Fire');
           await expect(spent).toBeDisabled();
           await expect(spent.locator('[data-spell-status="SPENT"]')).toBeVisible();
           await expect(spent.locator('.spell-status')).toHaveText('Spent');
           await expect(scope.locator('.spell-status')).toHaveCount(1);
-          const held = spell(page, page.locator('.powerful-panel'), 'Sovereign Wrath');
+          const held = spell(page, page.locator('.powerful-panel'), 'Arcane Barrage');
           await expect(held).toBeVisible();
           await expect(held).toBeDisabled();
-          await expect(held.locator('.spell-effects > span')).toHaveText(['◆ 1 instability', '⚔ Inflict 8']);
+          await expect(held.locator('.spell-effects > span')).toHaveText(['⚔ Inflict 6']);
           await noReady(held);
         } else await expect(scope.locator('.spell-status')).toHaveCount(0);
         await noReady(scope);

@@ -195,7 +195,7 @@ function checkSettlement(before: GameState, after: GameState) {
  }
  assert.ok(after.board.rooms.every(room => !room.specialUsed));
  if (after.phase === 'GAME_OVER') {
-  assert.equal(after.round, 3); assert.equal(after.endgameScored, true);
+  assert.ok(reachedVictory(before) || reachedVictory(after)); assert.equal(after.endgameScored, true);
   for (const counts of [
    { ...Object.fromEntries(before.players.map(p => [p.id, p.kills])), 'black-rose': before.blackRose.kills },
    Object.fromEntries(before.players.map(p => [p.id, p.questsCompleted])),
@@ -206,6 +206,10 @@ function checkSettlement(before: GameState, after: GameState) {
  } else assert.equal(after.endgameScored, false);
  assert.deepEqual(Object.fromEntries([...after.players.map(p => [p.id, p.victoryPoints]), ['black-rose', after.blackRose.victoryPoints]]), scores);
 }
+
+// No round limit: only a 30 VP competitor ends the game after Cleanup.
+const reachedVictory = (s: GameState) => s.blackRose.victoryPoints >= 30 || s.players.some(p => p.victoryPoints >= 30);
+const roundEnd = (s: GameState) => reachedVictory(s) ? 'GAME_OVER' : 'CLEANUP';
 
 async function main() {
  try {
@@ -658,7 +662,7 @@ async function main() {
     await act({ type: 'PASS_ROUND', playerId: id }, /no physical tokens and no unused spells/); coverage.futurePass++;
     await handTurn(id);
    }
-  assert.equal(epoch.phase, epoch.evocations.length ? 'EVOCATION' : epoch.round === 3 ? 'GAME_OVER' : 'CLEANUP');
+  assert.equal(epoch.phase, epoch.evocations.length ? 'EVOCATION' : roundEnd(epoch));
    assert.ok(epoch.players.every(p => p.actionTokens === 0 && !p.passed && Object.values(p.prepared).every(c => !c || c.used)));
    assert.ok(epoch.evocations.every(e => !e.activated));
   }
@@ -730,9 +734,9 @@ async function main() {
     assert.equal(epoch.evocationActivation, null);
     const next = [other, id].find(owner => epoch.evocations.some(e => e.playerId === owner && !e.activated));
     if (next) { assert.equal(epoch.phase, 'EVOCATION'); assert.equal(epoch.currentPlayerId, next); if (next === id) coverage.ownerSkips++; }
-    else assert.equal(epoch.phase, round === 3 ? 'GAME_OVER' : 'CLEANUP');
+    else assert.equal(epoch.phase, roundEnd(epoch));
    }
-     assert.equal(epoch.phase, round === 3 ? 'GAME_OVER' : 'CLEANUP'); assert.ok(epoch.evocations.every(e => e.activated));
+     assert.equal(epoch.phase, roundEnd(epoch)); assert.ok(epoch.evocations.every(e => e.activated));
   }
 
   // Round 1: discard exit + Explore use the first two-action turn. The
@@ -834,10 +838,10 @@ async function main() {
   }
   await attack(false); await attack(true);
   assert.equal(epoch.phase, 'EVOCATION'); await freePhase(3);
-  assert.equal(epoch.phase, 'GAME_OVER'); assert.equal(epoch.endgameScored, true);
+  assert.equal(epoch.phase, roundEnd(epoch)); assert.equal(epoch.endgameScored, epoch.phase === 'GAME_OVER');
   assert.ok(player(await a.sync(epoch), 'p1').hand.some(c => c.id === latePower.id), 'A newly held forgotten spell neither casts nor prevents final Action exhaustion');
-  assert.equal(coverage.settlements, 3, 'Each real round settles once; round three ends rather than starting round four');
-  await advance(/The game is over/);
+  assert.equal(coverage.settlements, 3, 'Each real round settles once; without a 30 VP competitor round three continues to Cleanup');
+  if (epoch.phase === 'GAME_OVER') await advance(/The game is over/);
   await privacy();
   assert.equal(epoch.round, 3); assert.equal(coverage.prepared, 23, 'One deliberate prepared discard exit replaces a cast');
   assert.deepEqual(preparedByRound, [7, 8, 8], 'Legal yields must neither lose nor duplicate planned casts');
@@ -862,7 +866,7 @@ async function main() {
    `Grey: ${coverage.grey} effects (${coverage.greyRebuilt} rebuilt, ${coverage.greyCap} cap no-ops); ` +
   `${coverage.freeEvocations} free model activations, ${coverage.ownerSkips} owner skips, ${coverage.destroyed} same-room no-score destructions; ` +
   `${coverage.evocationRangeRejections} different-room attack rejections, ${coverage.evocationCombatSteps} legal steps into enemy rooms. ` +
-  `Off-axis ordinary/forgotten prepared casts rejected: ${coverage.offAxisPrepared}/${coverage.offAxisPowerful}. Round 3 GAME_OVER: ${epoch.winner}; independent room/final majority scoring, first-player bonus, privacy/cube ledgers verified.\n` +
+  `Off-axis ordinary/forgotten prepared casts rejected: ${coverage.offAxisPrepared}/${coverage.offAxisPowerful}. Round 3 ends in ${epoch.phase}${epoch.winner ? ` (${epoch.winner})` : ''} (no round limit); independent room/final majority scoring, first-player bonus, privacy/cube ledgers verified.\n` +
   `GAPS: quest overflow depends on random completions; hand-limit overflow is deliberately constructed in server tests rather than fabricated at setup. Forgotten overflow, paid activations, Wounded Fury bonus and remaining combat/menu permutations stay in deterministic engine/server coverage. Rebuilt Grey may prevent one or both Attack room effects. Browser validation is separate.`);
  } finally {
   for (const ws of sockets) ws.terminate();

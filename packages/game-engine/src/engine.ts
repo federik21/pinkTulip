@@ -27,7 +27,12 @@ export function getRoomRewards(capacity:number):Room['rewards'] {
 }
 export const MAGE_COLORS: Record<string,string> = {p1:'#fb7185',p2:'#60a5fa',p3:'#fbbf24',p4:'#34d399'};
 export const MAGE_COLOR_NAMES: Record<string,string> = {p1:'Rose',p2:'Blue',p3:'Amber',p4:'Green'};
-export const EVOCATION_MODEL_LIMITS:Readonly<Record<EvocationKind,number>> = {SUCCUBUS:3,CADAVER:6,COLOSSUS:3,NIGREDO:3,UMBRA:9,TOTEM:5};
+export const EVOCATION_MODEL_LIMITS:Readonly<Record<EvocationKind,number>> = {SUCCUBUS:3,CADAVER:6,COLOSSUS:3,NIGREDO:3,UMBRA:9,TOTEM:5,ALBEDO:1,ANCESTRAL_TOTEM:1,MYSTIC_TOTEM:1};
+// Forgotten evocations: summonable only by forgotten (powerful) spells, and immune to removal from other spells.
+export const FORGOTTEN_EVOCATION_KINDS:readonly EvocationKind[]=['ALBEDO','ANCESTRAL_TOTEM','MYSTIC_TOTEM'];
+// Big bases share one slot per mage with Colossus.
+const BIG_EVOCATION_KINDS:readonly EvocationKind[]=['COLOSSUS','ALBEDO'];
+const removalImmune=(kind:EvocationKind|undefined,spell:Pick<Card,'powerful'>)=>!!kind&&FORGOTTEN_EVOCATION_KINDS.includes(kind)&&!spell.powerful;
 export const UPGRADE_NAMES:readonly UpgradeName[]=['CEREBRAL_IMPLANT','CORROSIVE_PLASMA','MUSCULAR_IMPLANT','REGENERATING_ICHOR','REINFORCED_DERMIS','TENDON_IMPLANT'];
 export const UPGRADE_COPIES=3;
 export const UPGRADE_LABELS:Readonly<Record<UpgradeName,string>>={CEREBRAL_IMPLANT:'Cerebral implant',CORROSIVE_PLASMA:'Corrosive plasma',MUSCULAR_IMPLANT:'Muscular implant',REGENERATING_ICHOR:'Regenerating ichor',REINFORCED_DERMIS:'Reinforced dermis',TENDON_IMPLANT:'Tendon implant'};
@@ -45,7 +50,7 @@ export const getEvocationKind = (e:Evocation):EvocationKind => e.kind??(e.archet
 export function getEvocationSupply(s:Pick<GameState,'evocations'>):Record<EvocationKind,number> {
  const supply={...EVOCATION_MODEL_LIMITS};
  for(const e of s.evocations)supply[getEvocationKind(e)]--;
- return {SUCCUBUS:Math.max(0,supply.SUCCUBUS),CADAVER:Math.max(0,supply.CADAVER),COLOSSUS:Math.max(0,supply.COLOSSUS),NIGREDO:Math.max(0,supply.NIGREDO),UMBRA:Math.max(0,supply.UMBRA),TOTEM:Math.max(0,supply.TOTEM)};
+ return Object.fromEntries(Object.entries(supply).map(([kind,left])=>[kind,Math.max(0,left)])) as Record<EvocationKind,number>;
 }
 // Assigned Nightmares attach to a slot but never occupy it; only real evocations count.
 export function getMageEvocationCount(s:Pick<GameState,'evocations'>,mageId:PlayerId):number {
@@ -98,6 +103,11 @@ export const EVOCATION_TYPES = {
  // Black Rose nightmare: assigned to a mage by spells, never summoned; it cannot move.
  UMBRA:{name:'Umbra',archetype:'NIGHTMARE',movement:0,attack:1,health:2},
  TOTEM:{name:'Totem',archetype:'ALTAR',movement:0,attack:0,health:3,ability:'TOTEM'},
+ // Forgotten: ignores all spell effects (cannot be targeted by spells or hit by room-wide spell damage).
+ ALBEDO:{name:'Albedo',archetype:'CONSTRUCT',movement:2,attack:5,health:4},
+ // Forgotten altars: their effect happens when they activate (see activateForgottenAltar).
+ ANCESTRAL_TOTEM:{name:'Ancestral Totem',archetype:'ALTAR',movement:0,attack:0,health:7},
+ MYSTIC_TOTEM:{name:'Mystic Totem',archetype:'ALTAR',movement:0,attack:0,health:7},
 } as const satisfies Record<EvocationKind,EvocationTemplate>;
 export type EvocationType = keyof typeof EVOCATION_TYPES;
 // Both the owner's three-model cap and the shared miniature supply must allow it.
@@ -108,7 +118,8 @@ export function summonEvocation(s:GameState,p:Player,type:EvocationType,position
  const hasNightmare=s.evocations.some(e=>e.assignedTo===p.id);
  const full=owned.length>=3;
  if(full&&!instructionContexts.has(s)){s.log.push(`${p.name} already controls 3 evocations; no ${template.name} summoned.`);return;}
- if(type==='COLOSSUS'&&owned.some(e=>getEvocationKind(e)==='COLOSSUS')){s.log.push(`${p.name} already controls a big evocation; no Colossus summoned.`);return;}
+ if(FORGOTTEN_EVOCATION_KINDS.includes(type)&&!instructionContexts.get(s)?.resolving?.sourceCard?.powerful){s.log.push(`${template.name} can only be summoned by a forgotten spell.`);return;}
+ if(BIG_EVOCATION_KINDS.includes(type)&&owned.some(e=>BIG_EVOCATION_KINDS.includes(getEvocationKind(e)))){s.log.push(`${p.name} already controls a big evocation; no ${template.name} summoned.`);return;}
  const free=[1,2,3].filter(n=>!owned.some(e=>e.number===n));
  let number=free[0];
  // A full retinue (or one carrying a Nightmare) lets the caster pick a slot; an occupied slot is replaced.
@@ -151,6 +162,8 @@ export const spellReaches = (game:Pick<GameState,'board'>,card:Card,from:Hex,to:
  card.targetFilter?.sameRoom ? areInSameRoom(game,from,to) : isWithinSpellRange(from,to,card.range);
 // Printed restrictions on the chosen model (own, construct, low health).
 export function spellFilterAllows(card:Card,casterId:string,model:{playerId:string;evocation?:Pick<Evocation,'archetype'|'health'|'kind'>&Partial<Pick<Evocation,'upgrade'>>}):boolean {
+ if(model.evocation?.kind==='ALBEDO')return false;
+ if(removalImmune(model.evocation?.kind,card)&&getAllMoments(card).some(m=>m.effect==='REMOVE_EVOCATION'||m.effect==='REMOVE_TOTEMS'))return false;
  const f=card.targetFilter;
  if(!f)return true;
  if(f.own&&model.playerId!==casterId)return false;
@@ -160,6 +173,15 @@ export function spellFilterAllows(card:Card,casterId:string,model:{playerId:stri
  if(f.upgraded&&!model.evocation?.upgrade)return false;
  return true;
 }
+// Albedo ignores every spell; a mage with an active Opera ignores the spells of other mages (targeting and effects).
+export function ignoresSpellFrom(s:Pick<GameState,'players'|'evocations'|'ongoingSpells'>,modelId:string,casterId:string):boolean {
+ const evocation=s.evocations.find(e=>e.id===modelId);
+ if(evocation)return getEvocationKind(evocation)==='ALBEDO';
+ const mage=s.players.find(p=>p.id===modelId||p.wizard.id===modelId);
+ return !!mage&&mage.id!==casterId&&(s.ongoingSpells??[]).some(active=>active.playerId===mage.id&&!!active.card.ongoing?.ignoreOtherSpells);
+}
+// Every trigger of an ongoing or reactive card.
+const cardTriggers=(card:Card):TriggerCondition[]=>card.ongoing?[...(card.ongoing.trigger?[card.ongoing.trigger]:[]),...(card.ongoing.anyOf??[])]:card.trigger?[card.trigger]:[];
 export function spellCanTargetModel(card:Card,casterId:string,ownerId:string,kind:'MAGE'|'EVOCATION'):boolean {
  if(card.target==='SELF')return kind==='MAGE' && casterId===ownerId;
  // Support, Protection and ongoing cards do not bypass the printed Self target.
@@ -212,13 +234,13 @@ export const ROOM_EFFECT_LABELS: Record<RoomEffect,string> = {
  TREASURE_STANDARD:'Place 1 instability in a room within range 1', TREASURE_REBUILT:'Gain 2 VP and draw an event',
  ORACLE_STANDARD:'Draw 1 random card from your discard', ORACLE_REBUILT:'Shuffle your discard into your grimoire and choose a card to draw',
  ABYSS_STANDARD:'Draw 1 random card from your discard', ABYSS_REBUILT:'Send every mage to their starting room',
- MIRRORS_STANDARD:'Place 1 instability in a room within range 1', MIRRORS_REBUILT:'Copy the standard or rebuilt effect of another room',
+ MIRRORS_STANDARD:'Draw 1 random card from your discard', MIRRORS_REBUILT:'Activate this room as if it were another room (not the BR room or Throne Room); counts as a blue room',
  ARMORY_STANDARD:'Draw 1 grimoire card', ARMORY_REBUILT:'Replace a revealed numbered spell with a card from your hand; BR gains 1 VP',
  PLEASURE_STANDARD:'Draw 1 grimoire card', PLEASURE_REBUILT:'Draw 3 quests, then discard 2 quests',
  THRONE_STANDARD:'Lose 1 VP to take the first-player token', THRONE_REBUILT:'Take the first-player token and gain 1 VP',
 };
 export const ROOM_TARGET_EFFECTS:ReadonlySet<RoomEffect>=new Set([
- 'INSTABILITY','ALCHEMICAL_LAB_STANDARD','ARENA_STANDARD','SUMMONER_STANDARD','FORGE_STANDARD','GARDEN_STANDARD','TREASURE_STANDARD','MIRRORS_STANDARD',
+ 'INSTABILITY','ALCHEMICAL_LAB_STANDARD','ARENA_STANDARD','SUMMONER_STANDARD','FORGE_STANDARD','GARDEN_STANDARD','TREASURE_STANDARD',
 ]);
 export const roomEffectNeedsTarget=(effect:RoomEffect|null|undefined)=>!!effect&&ROOM_TARGET_EFFECTS.has(effect);
 export const getRoomEffect = (room:Pick<Room,'effect'|'rebuiltEffect'|'reconstructed'>):RoomEffect|null =>
@@ -591,14 +613,14 @@ export function getRoomMajorityWinners(room: Pick<Room,'cubesByPlayer'>): Player
 
 // Dense ranks: tied leaders do not consume the next distinct contribution rank.
 // Every tied contributor loses one point (minimum one for a nonzero prize).
-// Explicit zero prizes and later distinct ranks beyond the table remain zero.
-export function getContributionAwards(cubes:Record<PlayerId,number>,rewards:readonly number[]) {
+// Explicit zero prizes remain zero; distinct ranks beyond the table get `beyondTable` (default zero).
+export function getContributionAwards(cubes:Record<PlayerId,number>,rewards:readonly number[],beyondTable=0) {
  const entries=Object.entries(cubes).filter(([,n])=>n>0);
  const totals=[...new Set(entries.map(([,n])=>n))].sort((a,b)=>b-a);
  return entries.map(([playerId,cubes])=>{
   const rank=totals.indexOf(cubes);
   const tied=entries.filter(([,n])=>n===cubes).length>1;
-  const reward=rewards[rank]??0;
+  const reward=rewards[rank]??beyondTable;
   return {playerId,cubes,rank:rank+1,tied,points:reward>0?Math.max(1,reward-(tied?1:0)):0};
  });
 }
@@ -632,7 +654,7 @@ function awardVictoryPoints(s:GameState,id:PlayerId,points:number):string {
  const before=p.victoryPoints; p.victoryPoints=Math.max(0,p.victoryPoints+points);
  if(p.victoryPoints!==before) {
   const ref=snapshot(s,p.id);
-  if(ref) modelEvent(s,'VP_CHANGED',ref,ref,roomAt(s,p.wizard.position)?.id);
+  if(ref) modelEvent(s,'VP_CHANGED',ref,ref,roomAt(s,p.wizard.position)?.id,context(s).origin,undefined,p.victoryPoints-before);
   s.log.push(`${p.name} ${p.victoryPoints>=before?`gains`:`loses`} ${Math.abs(p.victoryPoints-before)} VP (${before} → ${p.victoryPoints}).`);
  }
  advanceMoon(s,previousLeader);
@@ -773,11 +795,15 @@ type ModelSnapshot = { id:string; playerId:string; kind:'MAGE'|'EVOCATION'; gene
 // Local to a single effect, so a nested spell cannot replace its summoned model.
 type EffectResolution = { casterSeen?:{position:Hex}; choices?:Record<string,string>; assigned?:string[]; eventActor?:ModelSnapshot; summoned?:ModelSnapshot; activationIsExplicit:boolean; upgraded?:boolean; removed?:{position:Hex;attack:number;roomId?:string}; eventPosition?:Hex; eventKind?:EvocationKind; damaged?:ModelSnapshot[]; blackDamaged?:Record<string,number>; moved?:ModelSnapshot; spellEvent?:SpellEvent; unconverted?:number; instabilityPlaced?:number; protectedTargets?:Set<string>; vpLost?:number; healed?:number; upgradeDiscarded?:boolean; painResolved?:boolean; trapsAtStart?:number; jinxDiscarded?:boolean; convertedBr?:number; activatedChoices?:string[];
  // The caster's mage as it was before an own Pain, and the BR trophies at that time: a defeat by that Pain settles before the next Moment.
- painDefeatCheck?:{ref:ModelSnapshot;brTrophies:number}; questOrJinxDiscarded?:boolean; nightmaresRemoved?:number };
+ painDefeatCheck?:{ref:ModelSnapshot;brTrophies:number}; questOrJinxDiscarded?:boolean; nightmaresRemoved?:number;
+ // CHOSEN_MAGE pick, and the mages DEFEAT_TARGET tried to defeat (counted by the DEFEATED scale once gone).
+ chosenMage?:ModelSnapshot; defeated?:ModelSnapshot[] };
 type SpellEvent = { event:TriggerEvent; model?:ModelSnapshot; actor?:ModelSnapshot; roomId?:string; target?:FeedbackTarget; damageOrigin?:DamageOrigin; amount?:number; sourceId?:string; onIgnored?:()=>void; position?:Hex; kind?:EvocationKind; spellType?:Card['spellType']; sourceCard?:Card; moment?:string; prevented?:{value:boolean}; afterResolution?:()=>void };
-type PendingMageDefeat = { ref:ModelSnapshot; roomId?:string; target:FeedbackTarget; source?:Player; liquefyThePain?:boolean };
+type PendingMageDefeat = { ref:ModelSnapshot; roomId?:string; target:FeedbackTarget; source?:Player; liquefyThePain?:boolean; noRewards?:boolean };
 type ReplayEntropy={ids:string[];random:number[]};
-type InstructionContext = { generations:Map<string,number>; bindings:Map<string,ModelSnapshot>; defeats:Map<string,PendingMageDefeat>; resolutions:number; interruptId?:string; answers:DecisionAnswer[]; cursor:number; momentDepth:number; events:SpellEvent[]; entropy:ReplayEntropy; idCursor:number; randomCursor:number; suppress?:boolean; trapsTriggered?:number; resolving?:{sourceCard?:Card;moment?:string}; frames?:GameState[]; frameKey?:string };
+type InstructionContext = { generations:Map<string,number>; bindings:Map<string,ModelSnapshot>; defeats:Map<string,PendingMageDefeat>; resolutions:number; interruptId?:string; answers:DecisionAnswer[]; cursor:number; momentDepth:number; events:SpellEvent[]; entropy:ReplayEntropy; idCursor:number; randomCursor:number; suppress?:boolean; trapsTriggered?:number; resolving?:{sourceCard?:Card;moment?:string}; frames?:GameState[]; frameKey?:string;
+ // What is causing VP changes and cube placements right now; defeats started while noDefeatRewards is set score no VP; noProtections stops Protection spells.
+ origin?:DamageOrigin; noDefeatRewards?:boolean; noProtections?:boolean };
 const instructionContexts=new WeakMap<GameState,InstructionContext>();
 const context=(s:GameState)=>instructionContexts.get(s)!;
 // Verbose detail for the downloadable extended log; the Chronicle (`s.log`) stays player-facing.
@@ -878,6 +904,8 @@ function scaledAmount(s:GameState,owner:Player,step:{effect?:string;amount?:numb
   case 'REVEALED_ELEMENT':count=card&&scale.element?getRevealedElements(s,owner,card).filter(element=>element===scale.element||element==='wild').length:0;break;
   case 'HEALED':count=effect?.healed??0;break;
   case 'TARGET_NIGHTMARES':{const mage=liveModel(s,target)?.mage;count=mage?nightmaresOf(s,mage.id).length:0;break;}
+  case 'DAMAGED_MODELS':count=effect?.damaged?.length??0;break;
+  case 'DEFEATED':count=(effect?.defeated??[]).filter(ref=>!liveModel(s,ref)).length;break;
  }
  const uncapped=Math.floor(count/scale.per)*scale.each,extra=scale.max===undefined?uncapped:Math.min(uncapped,scale.max);
  const total=base+extra,unit=step.effect==='DAMAGE'?'damage':step.effect==='PAIN'?'damage cubes':(step.effect??'amount').toLowerCase().replace(/_/g,' ');
@@ -887,7 +915,7 @@ function scaledAmount(s:GameState,owner:Player,step:{effect?:string;amount?:numb
  return total;
 }
 function scaleSourceLabel(scale:AmountScale):string {
- const sources:Record<AmountScale['from'],string>={CASTER_BLACK_DAMAGE:'BR damage on the caster’s mage',CASTER_DAMAGE:'damage on the caster’s mage',TARGET_DAMAGE:'damage on the target',EVENT_AMOUNT:'damage suffered',DAMAGED_BLACK_DAMAGE:'BR damage on the models damaged by this effect',REVEALED_ELEMENT:`${scale.element??'matching'} symbol (or wild) on the caster’s other revealed spells`,HEALED:'damage healed by this effect',TARGET_NIGHTMARES:'Nightmare assigned to the target'};
+ const sources:Record<AmountScale['from'],string>={CASTER_BLACK_DAMAGE:'BR damage on the caster’s mage',CASTER_DAMAGE:'damage on the caster’s mage',TARGET_DAMAGE:'damage on the target',EVENT_AMOUNT:'damage suffered',DAMAGED_BLACK_DAMAGE:'BR damage on the models damaged by this effect',REVEALED_ELEMENT:`${scale.element??'matching'} symbol (or wild) on the caster’s other revealed spells`,HEALED:'damage healed by this effect',TARGET_NIGHTMARES:'Nightmare assigned to the target',DAMAGED_MODELS:'model damaged by this effect',DEFEATED:'mage defeated by this effect'};
  return sources[scale.from];
 }
 // Remove the wounds that were just suffered (the most recent cubes from `sourceId`, BR when none are left).
@@ -930,6 +958,7 @@ function invalidateModel(s:GameState,ref:ModelSnapshot) {
 }
 function matchesTrigger(s:GameState,active:ActiveSpell,condition:TriggerCondition,event:SpellEvent) {
  if(condition.event!==event.event)return false;
+ if(condition.minAmount!==undefined&&(event.amount??0)<condition.minAmount)return false;
  if(condition.spellTypes&&(!event.spellType||!condition.spellTypes.includes(event.spellType)))return false;
  // Legacy in-flight Pain Marks may predate the declarative source filter.
  const damageOrigins=condition.damageOrigins??(active.card.name==='Pain Mark'&&active.card.ongoing&&condition.event==='DAMAGE_DEALT'?['MAGE_PHYSICAL','SPELL']:undefined);
@@ -1101,6 +1130,7 @@ function resolveInstructionBody(s:GameState,owner:Player,instruction:TriggeredIn
   for(const model of refs)if(!effect?.protectedTargets?.has(model.id))resolveInstruction(s,owner,instruction,model,undefined,actor,effect,damageOrigin);
  } else if(target) {
   if(effect?.protectedTargets?.has(ref!.id))return;
+  if(damageOrigin==='SPELL'&&ignoresSpellFrom(s,ref!.id,owner.id)){s.log.push(`${modelFeedbackTarget(s,ref)?.name??'The model'} ignores the effect of ${owner.name}'s spell.`);return;}
   switch(instruction.effect) {
    case 'DAMAGE':
     if(ref!.playerId===owner.id)break;
@@ -1172,14 +1202,14 @@ function reactiveTargets(s:GameState,active:ActiveSpell,event:SpellEvent):Feedba
  if(card.targetFrom==='EVENT_MODEL') {
   const from=liveModel(s,event.model)?.model.position;
   if(!from)return [];
-  return s.evocations.filter(e=>isWithinSpellRange(from,e.position,card.range)&&!roomAt(s,e.position)?.startingFor&&spellCanTargetModel(card,owner.id,e.playerId,'EVOCATION')).map(e=>modelFeedbackTarget(s,snapshot(s,e.id))!);
+  return s.evocations.filter(e=>isWithinSpellRange(from,e.position,card.range)&&!roomAt(s,e.position)?.startingFor&&spellCanTargetModel(card,owner.id,e.playerId,'EVOCATION')&&!ignoresSpellFrom(s,e.id,owner.id)).map(e=>modelFeedbackTarget(s,snapshot(s,e.id))!);
  }
  const forced=card.triggerTarget==='EVENT_ACTOR'?event.actor:event.model;
  const refs=card.triggerTarget?(forced?[forced]:[]):[...s.players.filter(p=>p.wizard.alive).map(p=>snapshot(s,p.id)!),...s.evocations.map(e=>snapshot(s,e.id)!)];
  return refs.filter(ref=>{
   const model=liveModel(s,ref);if(!model)return false;
   const room=roomAt(s,model.model.position);
-  return !room?.startingFor && spellCanTargetModel(card,owner.id,ref.playerId,ref.kind) && spellReaches(s,card,owner.wizard.position,model.model.position);
+  return !room?.startingFor && spellCanTargetModel(card,owner.id,ref.playerId,ref.kind) && !ignoresSpellFrom(s,ref.id,owner.id) && spellReaches(s,card,owner.wizard.position,model.model.position);
  }).map(ref=>modelFeedbackTarget(s,ref)!);
 }
 function chooseReactiveSpell(s:GameState,owner:Player,eligible:ActiveSpell[],event:SpellEvent) {
@@ -1220,11 +1250,12 @@ function resolveEvent(s:GameState,event:SpellEvent) {
  const eligible=owners.flatMap(owner=>active.filter(a=>a.playerId===owner.id)
   .sort((a,b)=>s.activeSpellOrder!.indexOf(a.id)-s.activeSpellOrder!.indexOf(b.id))
   .filter(a=>{
-   const trigger=a.card.ongoing?.trigger??a.card.trigger;
-   return trigger && matchesTrigger(s,a,trigger,event);
+   // Supreme Fireball: Protection spells do not trigger while it resolves.
+   if(context(s).noProtections&&getSpellType(a.card)==='PROTECTION')return false;
+   return cardTriggers(a.card).some(trigger=>matchesTrigger(s,a,trigger,event));
   }));
  // Only face-up (ongoing) spells are listed: naming hidden ones would reveal them.
- const faceUp=s.ongoingSpells!.filter(a=>a.card.ongoing?.trigger??a.card.trigger);
+ const faceUp=s.ongoingSpells!.filter(a=>cardTriggers(a.card).length>0);
  if(faceUp.length)trace(s,`${event.event} (${describeEvent(s,event)}${event.amount!==undefined?` amount ${event.amount}`:''}${event.damageOrigin?`, origin ${event.damageOrigin}`:''}): ${faceUp.map(a=>`${a.card.name} of ${getPlayer(s,a.playerId).name} ${eligible.includes(a)?'matches':'does not match'}`).join('; ')}`);
  for(const owner of owners) {
  const remaining=eligible.filter(active=>active.playerId===owner.id);
@@ -1257,7 +1288,7 @@ function resolveEvent(s:GameState,event:SpellEvent) {
   }
   // Remove a one-shot BEFORE any nested effects; reveal/discard is physical.
   if(!ongoing)retireActiveSpell(s,active);
-  s.log.push(`Interrupt ${event.event}: ${owner.name} ${ongoing?'reacts with':'reveals'} ${active.card.name}. Cause: ${describeEvent(s,event)}${event.amount!==undefined?` Damage: ${event.amount}.`:''}`);
+  s.log.push(`Interrupt ${event.event}: ${owner.name} ${ongoing?'reacts with':'reveals'} ${active.card.name}. Cause: ${describeEvent(s,event)}${event.amount!==undefined&&(event.event==='DAMAGE_TAKEN'||event.event==='DAMAGE_DEALT')?` Damage: ${event.amount}.`:''}`);
   trace(s,`trigger ${active.card.name} (${ongoing?'ongoing':'revealed'}, ${active.side??'LIGHT'} side, owner ${owner.name}) matched ${event.event}`);
   recordRecapCard(s,'TRIGGERED',owner.id,active.printed??active.card,event.event,active.side);
   // A model binding wins over the incidental room binding stored on model spells.
@@ -1272,8 +1303,9 @@ function resolveEvent(s:GameState,event:SpellEvent) {
   const ownerRef=snapshot(s,owner.id);
   const isTrap=!ongoing&&getSpellType(active.card)==='TRAP';
   if(isTrap)context(s).trapsTriggered=(context(s).trapsTriggered??0)+1;
-  const previousInterruptId=context(s).interruptId;
+  const previousInterruptId=context(s).interruptId,previousOrigin=context(s).origin;
   context(s).interruptId=trigger.id;
+  context(s).origin='SPELL';
   try {
     // A Trap targets every enemy model it resolves against; Protections may ignore that.
     const trapProtected=new Set<string>();
@@ -1310,6 +1342,7 @@ function resolveEvent(s:GameState,event:SpellEvent) {
   const ongoingPrevented=!!bound&&protectedTargets.has(bound.id);
   if(ongoingPrevented)s.log.push(`${active.card.name}: its effect on ${modelFeedbackTarget(s,bound!)!.name} is ignored.`);
   for(const [index,instruction] of (ongoingPrevented?[]:instructions).entries()) {
+   if(instruction.onEvent&&instruction.onEvent!==event.event)continue;
    // Choose-one group: the owner picks an option when the group is first reached; other options are skipped.
    if(instruction.choose) {
     const {group,option}=instruction.choose;
@@ -1347,7 +1380,7 @@ function resolveEvent(s:GameState,event:SpellEvent) {
       progressTriggeredQuests(s,owner,{event:'SPELL_EFFECT',spellType:getSpellType(active.card),summon:!!effect.summoned,elements});
      }
     }
-  } finally { context(s).interruptId=previousInterruptId; }
+  } finally { context(s).interruptId=previousInterruptId;context(s).origin=previousOrigin; }
   s.log.push(`Resume ${event.event} after ${active.card.name}.`);
  }
    }
@@ -1364,7 +1397,7 @@ function describeInstruction(instruction:TriggeredInstruction):string {
 }
 function describeInstructionBody(instruction:TriggeredInstruction):string {
  const targets:Record<TriggeredInstruction['target'],string>={BOUND_MODEL:'the target model',BOUND_ROOM:'the bound room',EVENT_MODEL:'the triggering model',EVENT_ACTOR:'the acting model',EVENT_ROOM:'the triggering room',OWNER:'the owner’s mage'};
- const target=instruction.scope==='CASTER'?'the caster’s mage':instruction.scope==='ALL_MAGES'?'each mage':instruction.scope==='DAMAGED'?'each model damaged by this effect':instruction.scope==='CASTER_ROOM'?(instruction.effect==='INSTABILITY'?'the caster’s room':instruction.effect==='DAMAGE'?'enemy models in the caster’s room':'every model in the caster’s room'):instruction.effect==='DAMAGE'&&instruction.target==='BOUND_ROOM'?'enemy models in the selected room':targets[instruction.target];
+ const target=instruction.scope==='CASTER'?'the caster’s mage':instruction.scope==='ALL_MAGES'?'each mage':instruction.scope==='OTHER_MAGES'?'each other mage':instruction.scope==='CHOSEN_MAGE'?'a mage of the caster’s choice':instruction.scope==='ADJACENT_ROOMS'?(instruction.magesOnly?'each mage':'enemy models')+' in the target room and each room within range 1 of it':instruction.scope==='DAMAGED'?'each model damaged by this effect':instruction.scope==='CASTER_ROOM'?(instruction.effect==='INSTABILITY'?'the caster’s room':instruction.effect==='DAMAGE'?'enemy models in the caster’s room':'every model in the caster’s room'):instruction.effect==='DAMAGE'&&instruction.target==='BOUND_ROOM'?'enemy models in the selected room':targets[instruction.target];
  switch(instruction.effect) {
   case 'DAMAGE':return `${instruction.when==='TARGET_DEFEATED'?'If the target is defeated: d':'D'}eal ${amountLabel(instruction,'damage')} to ${instruction.area?`${instruction.area.choose?'one different model':'each other mage'} within range ${instruction.area.range} of the target’s position`:target}.`;
   case 'HEAL':return `Heal up to ${instruction.amount} ${instruction.amount===1?'wound':'wounds'} on ${target}.`;
@@ -1395,7 +1428,11 @@ function describeInstructionBody(instruction:TriggeredInstruction):string {
   case 'MOVE_ROOM_MAGE':return `Choose a mage in the target room and move it up to ${instruction.distance} ${instruction.distance===1?'space':'spaces'}.`;
   case 'GAIN_VP_PER_TRAP':return 'Gain 1 victory point for each Trap triggered during this effect.';
   case 'STEAL_CROWN_OR_VP':return `Steal the first player token from ${targets[instruction.target]}; if it does not hold it, steal ${instruction.amount} victory ${instruction.amount===1?'point':'points'} from it instead.`;
-  case 'DEFEAT_TARGET':return `Defeat ${target}.`;
+  case 'DEFEAT_TARGET':return `Defeat ${target}${instruction.noRewards?'; nobody gains the defeat VP rewards':''}.`;
+  case 'CHOOSE_ONE':return `Choose one: ${instruction.options.map(option=>option.label).join(' · ')}.`;
+  case 'PULL_INTO_ROOM':return `You may place a model within range ${instruction.distance} of the target room inside the target room.`;
+  case 'PLACE_TARGET_IN_CASTER_ROOM':return `Place ${target} in the caster’s room.`;
+  case 'DRAW_COMPLETED_QUESTS':return `Draw ${instruction.amount} quests from the ${instruction.moon===2?'second':'third'} moon; they are completed and can be solved as a free action.`;
   case 'DRAW_QUESTS_PER_NIGHTMARE':return 'Draw 1 quest for each Nightmare in the game, then discard one of the quests just drawn.';
   case 'ACTIVATE_NIGHTMARES':return `Activate ${instruction.of==='ASSIGNED'?'the Umbras just assigned':instruction.of==='ALL'?'each Nightmare in the game':instruction.single?'one Nightmare assigned to the target':'each Nightmare assigned to the target'} under your control${instruction.attackBonus?` with +${instruction.attackBonus} attack`:''}.`;
   case 'REMOVE_NIGHTMARES':return `Remove up to ${instruction.max} Nightmares from the lodge.`;
@@ -1411,7 +1448,7 @@ function describeInstructionBody(instruction:TriggeredInstruction):string {
   case 'GAIN_VP':return `Gain ${amountLabel(instruction,'VP')}.`;
   case 'REDIRECT_DAMAGE':return 'One of your evocations may suffer the damage just inflicted on you instead.';
   case 'GAIN_VP_PER_ALTAR':return `Gain 1 VP for each Altar in play, up to ${instruction.max}.`;
-  case 'COMPLETE_QUEST':return 'Choose an active quest and lose VP equal to the moon level to complete it.';
+  case 'COMPLETE_QUEST':return 'Choose an active quest and lose VP equal to the moon level to complete it (requires at least that many VP).';
   case 'RESHUFFLE_DRAW':return `Shuffle your discard into your grimoire, choose ${instruction.amount} cards from it, then shuffle your grimoire.`;
   case 'DRAW_QUEST':return 'Draw 1 quest.';
   case 'ACTIVATE_TARGET_ROOM':return instruction.used?'Activate that room, even if it was already used.':'Activate the target room.';
@@ -1440,9 +1477,9 @@ function describeInstructionBody(instruction:TriggeredInstruction):string {
   case 'IGNORE_DAMAGE':return `Ignore up to ${instruction.amount} of that damage; inflict 1 damage on the source for each point ignored.`;
  }
 }
-function modelEvent(s:GameState,event:TriggerEvent,ref:ModelSnapshot,actor=ref,roomId?:string,damageOrigin?:DamageOrigin,target?:FeedbackTarget) {
+function modelEvent(s:GameState,event:TriggerEvent,ref:ModelSnapshot,actor=ref,roomId?:string,damageOrigin?:DamageOrigin,target?:FeedbackTarget,amount?:number) {
  const model=liveModel(s,ref);
- emitEvent(s,{event,model:ref,actor,roomId:roomId??(model?roomAt(s,model.model.position)?.id:undefined),damageOrigin,target});
+ emitEvent(s,{event,model:ref,actor,roomId:roomId??(model?roomAt(s,model.model.position)?.id:undefined),damageOrigin,target,...(amount!==undefined?{amount}:{})});
 }
 function moveModel(s:GameState,ref:ModelSnapshot,destination:Hex) {
  const target=liveModel(s,ref);if(!target)return;
@@ -1559,12 +1596,12 @@ function damage(s: GameState, target: Player, amount: number, source?: Player, a
  trace(s,`${target.name} wounds by color: ${JSON.stringify(target.wizard.damageByPlayer)} + ${target.wizard.blackDamage} BR (BR was ${blackBefore}); ${source?`${source.name} cubes available ${source.cubes.available}`:'no source cubes'}`);
  appendFeedback(s,{kind:'DAMAGE',target:feedbackTarget,sourceId:source?.id??BLACK_ROSE_ID,amount:inflicted});
  if(source && eventActor && !tithed.length)cerebralImplant(s,source,eventActor);
- if(source && eventActor && !tithed.length)modelEvent(s,'DAMAGE_DEALT',eventActor,eventActor,undefined,damageOrigin,feedbackTarget);
+ if(source && eventActor && !tithed.length)modelEvent(s,'DAMAGE_DEALT',eventActor,eventActor,undefined,damageOrigin,feedbackTarget,inflicted);
  emitEvent(s,{event:'DAMAGE_TAKEN',model:ref,actor:eventActor,roomId,target:feedbackTarget,damageOrigin,amount:inflicted,sourceId:source?.id});
  if(target.wizard.damageCubes<target.wizard.health)return;
  const existing=context(s).defeats.get(ref.id);
  if(existing){existing.source=source;return;}
- const pending:PendingMageDefeat={ref,roomId,target:feedbackTarget,source};
+ const pending:PendingMageDefeat={ref,roomId,target:feedbackTarget,source,...(context(s).noDefeatRewards?{noRewards:true}:{})};
  context(s).defeats.set(ref.id,pending);
  // Keep the original model, wounds and cubes until all defeat reactions finish.
  // Healing may cancel this defeat entirely; conversion may change its rankings.
@@ -1587,7 +1624,8 @@ function settleMageDefeat(s:GameState,pending:PendingMageDefeat) {
  const contributions=Object.fromEntries(Object.entries(target.wizard.damageByPlayer).filter(([id,n])=>id!==target.id && n>0));
  const blackContribution=(contributions[BLACK_ROSE_ID]??0)+target.wizard.blackDamage;
  if(blackContribution>0)contributions[BLACK_ROSE_ID]=blackContribution;
- const awards=getContributionAwards(contributions,[4,2,1]);
+ const awards=pending.noRewards?[]:getContributionAwards(contributions,[4,2,1],1);
+ if(pending.noRewards)s.log.push(`Nobody gains VP rewards for defeating ${target.name}.`);
  for(const {playerId,cubes,rank,tied,points} of awards) {
   const name=awardVictoryPoints(s,playerId,points);
   s.log.push(`${name}: +${points} VP for ${cubes} ${playerId===BLACK_ROSE_ID?'black damage':'damage cubes'} on ${target.name} (rank ${rank}${tied&&points>0?', tied −1 VP':''}).`);
@@ -1604,7 +1642,7 @@ function settleMageDefeat(s:GameState,pending:PendingMageDefeat) {
  }
  const colored=Object.entries(contributions).filter(([,n])=>n>0);
  let bonusPlayerId:string|undefined;
- if(colored.length===1 && colored[0][0]!==BLACK_ROSE_ID && colored[0][1]===target.wizard.damageCubes) {
+ if(!pending.noRewards && colored.length===1 && colored[0][0]!==BLACK_ROSE_ID && colored[0][1]===target.wizard.damageCubes) {
   const owner=getPlayer(s,colored[0][0]);awardVictoryPoints(s,owner.id,1);
   bonusPlayerId=owner.id;
   s.log.push(`${owner.name}: +1 VP exclusive-color bonus on defeated ${target.name}.`);
@@ -1659,7 +1697,7 @@ function damageEvocation(s:GameState,e:Evocation,amount:number,source?:Player,ac
  trace(s,`damage on ${e.name} #${e.number??1}: ${amount} after ignores, ${inflicted} fits; origin ${damageOrigin}; dealt announced=${announceDealt}; wounds by color ${JSON.stringify(e.damageByPlayer)}`);
  appendFeedback(s,{kind:'DAMAGE',target:feedbackTarget,sourceId:source?.id??BLACK_ROSE_ID,amount:inflicted});
  if(source && actor && announceDealt)cerebralImplant(s,source,actor);
- if(source && actor && announceDealt)modelEvent(s,'DAMAGE_DEALT',actor,actor,undefined,damageOrigin,feedbackTarget);
+ if(source && actor && announceDealt)modelEvent(s,'DAMAGE_DEALT',actor,actor,undefined,damageOrigin,feedbackTarget,inflicted);
  if(e.damageCubes<e.health){emitEvent(s,{event:'DAMAGE_TAKEN',model:ref,actor,roomId,target:feedbackTarget,damageOrigin,amount:inflicted});return;}
  invalidateModel(s,ref);
  for(const owner of s.players) {
@@ -1680,6 +1718,22 @@ function cerebralImplant(s:GameState,source:Player,actor:ModelSnapshot) {
  s.log.push(`${source.name}: +1 VP from ${model.name} #${model.number??1} (Cerebral implant).`);
 }
 
+// Forgotten altars act when activated: Ancestral Totem gains its controller 1 VP, Mystic Totem places 3 instability in a room the controller chooses.
+function activateForgottenAltar(s:GameState,p:Player,e:Evocation) {
+ const kind=getEvocationKind(e);
+ if(kind==='ANCESTRAL_TOTEM') {
+  awardVictoryPoints(s,p.id,1);
+  s.log.push(`${e.name} #${e.number??1} gives ${p.name} 1 VP.`);
+  return;
+ }
+ if(kind!=='MYSTIC_TOTEM')return;
+ const rooms=s.board.rooms.filter(r=>!r.startingFor&&!r.reconstructed&&r.instability<r.instabilityLimit);
+ if(!rooms.length){s.log.push(`${e.name} #${e.number??1}: no room can take instability.`);return;}
+ const roomId=rooms.length===1?rooms[0].id:askChoice(s,p.id,`mystic-totem|${e.id}`,`${e.name} #${e.number??1}: choose the room for 3 instability.`,rooms.map(r=>({id:r.id,label:r.name,roomId:r.id})))!;
+ const room=rooms.find(r=>r.id===roomId);
+ if(room)placeInstability(s,room,3,p);
+}
+
 // Remove a model from play without damage; its cubes return and EVOCATION_LOST fires.
 function removeEvocation(s:GameState,e:Evocation,verb:'removed'|'destroyed') {
  if(!s.evocations.includes(e))return;
@@ -1694,9 +1748,11 @@ function removeEvocation(s:GameState,e:Evocation,verb:'removed'|'destroyed') {
 }
 
 // The evocation's owner decides which upgrade stays when a second one arrives.
+// The Black Rose cannot answer decisions, so the assigning mage decides for its models.
 // Returns whether the requested upgrade is now attached.
 function assignUpgrade(s:GameState,e:Evocation|undefined,wanted:UpgradeName|'RANDOM'|'CHOICE',chooser?:Player):boolean {
  if(!e||!s.evocations.includes(e))return false;
+ const owner=e.playerId===BLACK_ROSE_ID?chooser:getPlayer(s,e.playerId);
  const supply=getUpgradeSupply(s);
  let upgrade:UpgradeName|undefined;
  if(wanted==='RANDOM') {
@@ -1704,17 +1760,18 @@ function assignUpgrade(s:GameState,e:Evocation|undefined,wanted:UpgradeName|'RAN
   if(pool.length)upgrade=pool[Math.floor(resolutionRandom(s)*pool.length)];
  } else if(wanted==='CHOICE') {
   const pool=UPGRADE_NAMES.filter(u=>supply[u]>0);
-  if(pool.length===1)upgrade=pool[0];
-  else if(pool.length)upgrade=askChoice(s,(chooser??getPlayer(s,e.playerId)).id,`upgrade-choice|${e.id}`,`Choose an upgrade for ${e.name} #${e.number??1}.`,
+  const decider=chooser??owner;
+  if(pool.length===1||(pool.length&&!decider))upgrade=pool[0];
+  else if(pool.length)upgrade=askChoice(s,decider!.id,`upgrade-choice|${e.id}`,`Choose an upgrade for ${e.name} #${e.number??1}.`,
    pool.map(u=>({id:u,label:`${UPGRADE_LABELS[u]} — ${UPGRADE_RULES[u]}`})))as UpgradeName;
  } else if(supply[wanted]>0)upgrade=wanted;
  if(!upgrade){s.log.push('No upgrade card of that kind remains in the deck; nothing is assigned.');return false;}
  const old=e.upgrade;
  if(old===upgrade)return true;
- if(old) {
-  const keep=askChoice(s,e.playerId,`upgrade|${e.id}|${old}|${upgrade}`,`${e.name} #${e.number??1} already has ${UPGRADE_LABELS[old]}. Keep one upgrade; the other returns to the deck.`,
+ if(old&&owner) {
+  const keep=askChoice(s,owner.id,`upgrade|${e.id}|${old}|${upgrade}`,`${e.name} #${e.number??1} already has ${UPGRADE_LABELS[old]}. Keep one upgrade; the other returns to the deck.`,
    [{id:upgrade,label:`${UPGRADE_LABELS[upgrade]} — ${UPGRADE_RULES[upgrade]}`},{id:old,label:`${UPGRADE_LABELS[old]} — ${UPGRADE_RULES[old]}`}])!;
-  if(keep===old){s.log.push(`${getPlayer(s,e.playerId).name} keeps ${UPGRADE_LABELS[old]} on ${e.name} #${e.number??1}; ${UPGRADE_LABELS[upgrade]} returns to the deck.`);return false;}
+  if(keep===old){s.log.push(`${owner.name} keeps ${UPGRADE_LABELS[old]} on ${e.name} #${e.number??1}; ${UPGRADE_LABELS[upgrade]} returns to the deck.`);return false;}
  }
  const kind=getEvocationKind(e);
  e.health+=upgradeHealth(kind,upgrade)-upgradeHealth(kind,old);
@@ -2065,7 +2122,7 @@ function placeInstability(s: GameState, room: Room, amount: number, source?: Pla
 
   if(source) completeQuest(s,source,'REBUILD');
  }
- if(source){const ref=snapshot(s,source.id);if(ref)modelEvent(s,'CUBE_PLACED',ref,ref,room.id);}
+ if(source){const ref=snapshot(s,source.id);if(ref)modelEvent(s,'CUBE_PLACED',ref,ref,room.id,context(s).origin,undefined,actual);}
  return actual;
 }
 function convertRoomCubes(s:GameState,p:Player,room:Room,amount:number) {
@@ -2184,7 +2241,15 @@ function placeMageForEvent(s:GameState,p:Player,rooms:Room[],prompt:string) {
  if(room)moveModel(s,snapshot(s,p.id)!,room.tiles[0]);
 }
 
-function resolveInstantEvent(s:GameState,event:EventCard) {
+// Tags VP changes and cube placements made inside `run` (Cursed Bond reads it).
+function withOrigin<T>(s:GameState,origin:DamageOrigin,run:()=>T):T {
+ const ctx=instructionContexts.get(s);
+ if(!ctx)return run();
+ const previous=ctx.origin;ctx.origin=origin;
+ try{return run();}finally{ctx.origin=previous;}
+}
+function resolveInstantEvent(s:GameState,event:EventCard){withOrigin(s,'EVENT',()=>resolveInstantEventBody(s,event));}
+function resolveInstantEventBody(s:GameState,event:EventCard) {
  switch(event.effect) {
   case 'AWAKENING': {
    const room=s.board.rooms.find(candidate=>candidate.effect==='BR_STANDARD');
@@ -2216,7 +2281,8 @@ function resolveInstantEvent(s:GameState,event:EventCard) {
  }
 }
 
-function resolveOngoingEvents(s:GameState) {
+function resolveOngoingEvents(s:GameState){withOrigin(s,'EVENT',()=>resolveOngoingEventsBody(s));}
+function resolveOngoingEventsBody(s:GameState) {
  const events=eventBoardOf(s).filter((event):event is EventCard=>!!event);
  for(const event of events) {
   switch(event.effect) {
@@ -2567,7 +2633,7 @@ function castNextRoomSpell(s:GameState,p:Player) {
  } else if(spell.target!=='SELF') {
   const candidates=allLiveModels(s).filter(candidate=>{
    const model=modelTarget(s,candidate.id);
-   return spellCanTargetModel(spell,p.id,model.playerId,candidate.kind)&&spellFilterAllows(spell,p.id,model)&&
+   return spellCanTargetModel(spell,p.id,model.playerId,candidate.kind)&&spellFilterAllows(spell,p.id,model)&&!ignoresSpellFrom(s,candidate.id,p.id)&&
     spellReaches(s,spell,p.wizard.position,model.position)&&!roomAt(s,model.position)?.startingFor;
   });
   if(!candidates.length){s.log.push(`${printed.name}: no model is a legal target.`);return;}
@@ -2578,16 +2644,22 @@ function castNextRoomSpell(s:GameState,p:Player) {
  }
  castSpell(s,p,command,true);
 }
-function copyRoomEffect(s:GameState,p:Player,mirror:Room,position:Hex) {
- const options=s.board.rooms.filter(candidate=>candidate.id!==mirror.id&&!candidate.startingFor&&getRoomEffect(candidate)!=='MIRRORS_REBUILT'&&getRoomEffect(candidate));
- if(!options.length)return;
- const selectedId=options.length===1?options[0].id:askChoice(s,p.id,`mirror-room|${p.id}|${mirror.id}`,'Choose a room effect to copy.',options.map(candidate=>({id:candidate.id,label:`${candidate.name} · ${candidate.reconstructed?'rebuilt':'standard'}: ${ROOM_EFFECT_LABELS[getRoomEffect(candidate)!]}`,roomId:candidate.id})))!;
+const MIRROR_EXCLUDED_ROOMS:ReadonlySet<RoomEffect>=new Set(['BR_STANDARD','BR_REBUILT','DRAW_POWERFUL','THRONE_STANDARD','THRONE_REBUILT','MIRRORS_STANDARD','MIRRORS_REBUILT']);
+// Rebuilt Mirrors Room: this room activates as if it were another room (in that room's current state),
+// so range, summons and targets are measured from the Mirrors Room and the activation counts as its (blue) color.
+function copyRoomEffect(s:GameState,p:Player,mirror:Room,position:Hex):boolean {
+ const options=s.board.rooms.filter(candidate=>candidate.id!==mirror.id&&!candidate.startingFor&&getRoomEffect(candidate)&&
+  !MIRROR_EXCLUDED_ROOMS.has(candidate.effect!)&&!MIRROR_EXCLUDED_ROOMS.has(getRoomEffect(candidate)!));
+ if(!options.length){s.log.push(`${mirror.name}: no other room can be mirrored.`);return false;}
+ const selectedId=options.length===1?options[0].id:askChoice(s,p.id,`mirror-room|${p.id}|${mirror.id}`,'Mirrors Room: choose a room to activate this room as.',options.map(candidate=>({id:candidate.id,label:`${candidate.name} · ${candidate.reconstructed?'rebuilt':'standard'}: ${ROOM_EFFECT_LABELS[getRoomEffect(candidate)!]}`,roomId:candidate.id})))!;
  const selected=options.find(candidate=>candidate.id===selectedId);
- if(!selected)return;
+ if(!selected)return false;
  const effect=getRoomEffect(selected)!;
- const copied:Room={...selected,reconstructed:false,rebuiltEffect:null,effect};
- s.log.push(`${p.name} copies ${selected.name}'s ${selected.reconstructed?'rebuilt':'standard'} effect.`);
- activateRoomBody(s,p,undefined,{room:copied,position,allowUsedSpecial:true});
+ const copied:Room={...mirror,reconstructed:false,rebuiltEffect:null,effect,color:mirror.color};
+ s.log.push(`${p.name} activates ${mirror.name} as ${selected.name} (${selected.reconstructed?'rebuilt':'standard'} effect).`);
+ const target=roomEffectNeedsTarget(effect)?chooseRoomTarget(s,p,mirror,1,`${mirror.name} (as ${selected.name}): choose a room within range 1.`):undefined;
+ activateRoomBody(s,p,target?.id,{room:copied,position,allowUsedSpecial:true});
+ return true;
 }
 function activateRoomBody(s:GameState,p:Player,targetRoomId?:string,via?:{room:Room;position:Hex;allowUsedSpecial?:boolean},interactive=false) {
  const room=via?.room??s.board.rooms.find(r=>inRoom(p,r));
@@ -2737,14 +2809,14 @@ function activateRoomBody(s:GameState,p:Player,targetRoomId?:string,via?:{room:R
   healRoomTarget(s,p,3);
   break;
   }
-  case 'FORGE_STANDARD':case 'GARDEN_STANDARD':case 'TREASURE_STANDARD':case 'MIRRORS_STANDARD': {
+  case 'FORGE_STANDARD':case 'GARDEN_STANDARD':case 'TREASURE_STANDARD': {
   const destination=targetRoomId?getRoom(s,targetRoomId):room!;
   placeInstability(s,destination,1,p);break;
   }
   case 'FORGE_REBUILT':break;
   case 'TREASURE_REBUILT':
   awardVictoryPoints(s,p.id,2);s.log.push(`${p.name} gains 2 VP from the Treasure Room.`);drawExtraEvent(s);break;
-  case 'ORACLE_STANDARD':case 'ABYSS_STANDARD': {
+  case 'ORACLE_STANDARD':case 'ABYSS_STANDARD':case 'MIRRORS_STANDARD': {
   if(p.discard.length) {
    const card=p.discard.splice(Math.floor(resolutionRandom(s)*p.discard.length),1)[0];
    p.hand.push(card);s.log.push(`${p.name} retrieves ${card.name} from their discard.`);
@@ -2808,7 +2880,8 @@ function activateRoomBody(s:GameState,p:Player,targetRoomId?:string,via?:{room:R
  } else if(effect==='FORGE_REBUILT') {
   resolveEffect(s,undefined,FORGE_STEPS.map(([kind,label])=>roomStep(label,()=>kind==='move'?roomSequenceMove(s,p,label):roomSequenceAttack(s,p,label))),()=>atMomentEnd(s,afterRoomEffect));
  } else if(effect==='MIRRORS_REBUILT') {
-  resolveEffect(s,undefined,[{...roomStep('copy a room effect',()=>copyRoomEffect(s,p,room!,position)),unwrapped:true}],()=>atMomentEnd(s,afterRoomEffect));
+  // The mirrored activation already reports itself as a blue room activation; only report here if nothing was mirrored.
+  resolveEffect(s,undefined,[{...roomStep('activate as another room',()=>{if(!copyRoomEffect(s,p,room!,position))atMomentEnd(s,afterRoomEffect);}),unwrapped:true}]);
  } else resolveEffect(s,undefined,[roomStep('room effect',()=>{applyRoomMoments();afterRoomEffect();})]);
 }
 
@@ -2901,6 +2974,7 @@ export function canPlayerAct(s: GameState, p: Player): boolean {
   if(card.target==='ROOM' || canUseSpellDummy(card))return s.board.rooms.some(r=>!r.startingFor && r.tiles.some(h=>isWithinSpellRange(p.wizard.position,h,card.range)));
   const legal=(ownerId:string,kind:'MAGE'|'EVOCATION',position:Hex,evocation?:Evocation)=>spellCanTargetModel(card,p.id,ownerId,kind)
    && spellFilterAllows(card,p.id,{playerId:ownerId,evocation})
+   && !ignoresSpellFrom(s,evocation?.id??ownerId,p.id)
    && !s.board.rooms.some(r=>r.startingFor && r.tiles.some(h=>hexKey(h)===hexKey(position)))
    && isWithinSpellRange(p.wizard.position,position,card.range);
   return s.players.some(t=>legal(t.id,'MAGE',t.wizard.position)) || s.evocations.some(e=>legal(e.playerId,'EVOCATION',e.position,e));
@@ -2950,8 +3024,8 @@ function cleanup(s: GameState) {
   for(const p of s.players) { const n=room.cubesByPlayer[p.id]??0; p.cubes.available+=n; p.cubes.onBoard-=n; }
   room.scored=true;
  }
- if(s.round>=3 || s.blackRose.victoryPoints>=30 || s.players.some(p=>p.victoryPoints>=30)) {
-  s.log.push(`Endgame triggered after Cleanup: ${s.round>=3?'round limit reached':'a competitor reached 30 VP'}.`);
+ if(s.blackRose.victoryPoints>=30 || s.players.some(p=>p.victoryPoints>=30)) {
+  s.log.push('Endgame triggered after Cleanup: a competitor reached 30 VP.');
   scoreEndgame(s);
   const leaders=[...s.players,{id:BLACK_ROSE_ID,name:'BR',victoryPoints:s.blackRose.victoryPoints,questsCompleted:0,trophies:s.blackRose.trophies}].sort((a,b)=>compareFinalStanding(a,b,s.firstPlayerId));
   s.phase='GAME_OVER';s.winner=leaders[0].id;
@@ -3088,7 +3162,7 @@ function resolveSummonKind(s:GameState,owner:Player,step:{kind:EvocationKind|'EV
  if(step.kind==='EVENT_MODEL')return effect?.eventKind;
  if(step.kind!=='CHOICE')return step.kind;
  const label=context(s).resolving?.sourceCard?.name??'Summon',supply=getEvocationSupply(s);
- const kinds=(Object.keys(EVOCATION_TYPES) as EvocationKind[]).filter(kind=>kind!=='UMBRA'&&supply[kind]>0&&(step.maxHealth===undefined||EVOCATION_TYPES[kind].health<=step.maxHealth));
+  const kinds=(Object.keys(EVOCATION_TYPES) as EvocationKind[]).filter(kind=>kind!=='UMBRA'&&supply[kind]>0&&(step.maxHealth===undefined||EVOCATION_TYPES[kind].health<=step.maxHealth)&&(!FORGOTTEN_EVOCATION_KINDS.includes(kind)||!!context(s).resolving?.sourceCard?.powerful));
  if(!kinds.length){s.log.push(`${label}: no evocation can be summoned.`);return;}
  if(kinds.length===1)return kinds[0];
  const id=askChoice(s,owner.id,`summon-kind|${owner.id}|${label}`,`${label}: choose an evocation to summon${step.maxHealth!==undefined?` (max ${step.maxHealth} health)`:''}.`,
@@ -3287,6 +3361,9 @@ function resolveInstabilityEffect(s:GameState,owner:Player,spell:Card,actor:Mode
  }}],()=>{if((effect.instabilityPlaced??0)>0)progressTriggeredQuests(s,owner,{event:'INSTABILITY_EFFECT'});});
 }
 function resolveEffectMoments(s:GameState,caster:Player,spell:Card,room:Room|undefined,refs:ModelSnapshot[],actor:ModelSnapshot,damageOrigin:DamageOrigin='SPELL',protectedTargets=new Set<string>(),preventMainEffect=false,spellEvent?:SpellEvent) {
+ const ctx=context(s),previousOrigin=ctx.origin;
+ ctx.origin=damageOrigin;
+ try {
  const seen={position:{...caster.wizard.position}};
  // A conditional activation may not happen, so only an unconditional one keeps the summoned model ready.
  const effect:EffectResolution={activationIsExplicit:getAllMoments(spell).some(step=>step.effect==='ACTIVATE_EVOCATION'&&!step.when),casterSeen:seen,protectedTargets,trapsAtStart:context(s).trapsTriggered??0,...(spellEvent?{spellEvent}:{})};
@@ -3355,6 +3432,16 @@ function resolveEffectMoments(s:GameState,caster:Player,spell:Card,room:Room|und
    }
   });
  }
+ } finally {ctx.origin=previousOrigin;}
+}
+// CHOSEN_MAGE: one other mage picked by the caster, kept for the remaining moments of the effect.
+function chooseOtherMage(s:GameState,caster:Player,spell:Card,effect:EffectResolution,damageOrigin:DamageOrigin):ModelSnapshot[] {
+ if(effect.chosenMage)return liveModel(s,effect.chosenMage)?[effect.chosenMage]:[];
+ const mages=s.players.filter(p=>p.wizard.alive&&p.id!==caster.id&&!(damageOrigin==='SPELL'&&ignoresSpellFrom(s,p.id,caster.id)));
+ if(!mages.length){s.log.push(`${spell.name}: there is no other mage to choose.`);return [];}
+ const id=mages.length===1?mages[0].id:askChoice(s,caster.id,`chosen-mage|${caster.id}|${spell.id}`,`${spell.name}: choose a mage.`,mages.map(p=>({id:p.id,label:p.name})))!;
+ effect.chosenMage=snapshot(s,(mages.find(p=>p.id===id)??mages[0]).id);
+ return effect.chosenMage?[effect.chosenMage]:[];
 }
 // The caster's own Pain defeated it (its old model is gone) and BR took the trophy for it.
 function casterDefeatedByBr(s:GameState,caster:Player,effect:EffectResolution):boolean {
@@ -3368,6 +3455,11 @@ function resolveMomentBody(s:GameState,caster:Player,spell:Card,step:Moment,room
  if(step.scope==='DAMAGED')refs=(effect.damaged??[]).filter(ref=>!!liveModel(s,ref));
  if(step.scope==='MOVED')refs=effect.moved&&liveModel(s,effect.moved)?[effect.moved]:[];
  if(step.scope==='TARGET_ROOM')refs=room?roomOccupants(s,room):[];
+ // A model spell cast on a dummy has no target, so these mage scopes resolve nothing.
+ const dummyCast=!refs.length&&spell.target!=='ROOM'&&spell.target!=='SELF';
+ if(step.scope==='OTHER_MAGES'){const chosen=new Set(refs.map(ref=>ref.id));refs=dummyCast?[]:s.players.filter(p=>p.wizard.alive&&p.id!==caster.id&&!chosen.has(p.wizard.id)).map(p=>snapshot(s,p.id)!);}
+ if(step.scope==='CHOSEN_MAGE')refs=dummyCast?[]:chooseOtherMage(s,caster,spell,effect,damageOrigin);
+ if(step.scope==='ADJACENT_ROOMS')refs=room?s.board.rooms.filter(r=>!r.startingFor&&(r.id===room.id||r.tiles.some(h=>room.tiles.some(g=>hexDistance(h,g)<=1)))).flatMap(r=>roomOccupants(s,r)):[];
  if(step.magesOnly)refs=refs.filter(ref=>ref.kind==='MAGE');
  if(step.scope==='CASTER'){const self=snapshot(s,caster.id);refs=self&&liveModel(s,self)?[self]:[];}
  if(step.scope==='CASTER_ROOM') {
@@ -3375,6 +3467,53 @@ function resolveMomentBody(s:GameState,caster:Player,spell:Card,step:Moment,room
   refs=origin?[...s.players.filter(p=>inRoom(p,origin)).map(p=>snapshot(s,p.id)!),...s.evocations.filter(e=>origin.tiles.some(h=>hexKey(h)===hexKey(e.position))).map(e=>snapshot(s,e.id)!)]:[];
  }
  if(effect.protectedTargets)refs=refs.filter(ref=>!effect.protectedTargets!.has(ref.id));
+ if(damageOrigin==='SPELL')refs=refs.filter(ref=>!ignoresSpellFrom(s,ref.id,caster.id));
+ if(step.effect==='CHOOSE_ONE') {
+  const id=askChoice(s,caster.id,`choose-one|${caster.id}|${spell.id}`,`${spell.name}: choose an effect.`,step.options.map((option,i)=>({id:String(i),label:option.label})))!;
+  const option=step.options[Number(id)]??step.options[0];
+  s.log.push(`${caster.name} chooses: ${option.label}.`);
+  for(const sub of option.moments)resolveMomentBody(s,caster,spell,sub,room,refs,actor,effect,damageOrigin);
+  return;
+ }
+ if(step.effect==='PULL_INTO_ROOM') {
+  if(!room)return;
+  const near=(position:Hex)=>!inRoomPosition(room,position)&&!roomAt(s,position)?.startingFor&&room.tiles.some(h=>hexDistance(h,position)<=step.distance);
+  const models=[...s.players.filter(p=>p.wizard.alive&&near(p.wizard.position)).map(p=>snapshot(s,p.id)!),...s.evocations.filter(e=>!isNightmare(e)&&near(e.position)).map(e=>snapshot(s,e.id)!)]
+   .filter(ref=>damageOrigin!=='SPELL'||!ignoresSpellFrom(s,ref.id,caster.id));
+  if(!models.length){s.log.push(`${spell.name}: no model within range ${step.distance} of ${room.name} can be placed inside it.`);return;}
+  // Optional, so the caster is never forced to drag their own models into the blast.
+  const id=askChoice(s,caster.id,`pull-model|${caster.id}|${spell.id}`,`${spell.name}: place a model within range ${step.distance} in ${room.name}?`,
+   models.map(ref=>({id:ref.id,label:modelFeedbackTarget(s,ref)!.name})),true);
+  const ref=models.find(model=>model.id===id);
+  if(!ref){s.log.push(`${caster.name} places no model in ${room.name}.`);return;}
+  const name=modelFeedbackTarget(s,ref)!.name;
+  moveModel(s,ref,room.tiles[0]);
+  s.log.push(`${caster.name} places ${name} in ${room.name}.`);
+  return;
+ }
+ if(step.effect==='PLACE_TARGET_IN_CASTER_ROOM') {
+  const ref=refs[0],live=liveModel(s,ref),destination=roomAt(s,casterPosition(s,caster,actor,effect));
+  if(!ref||!live||!destination||destination.startingFor)return;
+  const name=modelFeedbackTarget(s,ref)!.name;
+  if(inRoomPosition(destination,live.model.position)){s.log.push(`${name} is already in ${destination.name}.`);return;}
+  moveModel(s,ref,destination.tiles[0]);
+  s.log.push(`${caster.name} places ${name} in ${destination.name}.`);
+  return;
+ }
+ if(step.effect==='DRAW_COMPLETED_QUESTS') {
+  const current=(s.moon??1)===step.moon,label=step.moon===2?'second':'third';
+  const deck=current?s.questDeck:s.questDecks?.[step.moon],discard=current?s.questDiscard:s.questDiscards?.[step.moon];
+  const drawn:Quest[]=[];
+  for(let i=0;i<step.amount&&deck&&discard;i++) {
+   const quest=drawFromDiscard(s,deck,discard);
+   if(!quest)break;
+   quest.progress=quest.amount;quest.completed=true;quest.claimed=false;
+   if(caster.quest)caster.additionalQuests.push(quest);else caster.quest=quest;
+   drawn.push(quest);
+  }
+  s.log.push(drawn.length?`${caster.name} draws and completes ${drawn.map(q=>`\u201c${q.name}\u201d`).join(', ')} from the ${label} moon; solve them as a free action during their turn.`:`${spell.name}: no ${label} moon quest is available.`);
+  return;
+ }
  if(step.effect==='PAIN') {
   if(step.optional) {
    const accepted=askChoice(s,caster.id,`optional-pain|${caster.id}|${spell.id}`,`${spell.name}: suffer ${step.amount} Pain?`,[{id:'PAIN',label:`Suffer ${step.amount} Pain`}],true);
@@ -3401,12 +3540,18 @@ function resolveMomentBody(s:GameState,caster:Player,spell:Card,step:Moment,room
   return;
  }
  if(step.effect==='DEFEAT_TARGET') {
-  for(const ref of refs) {
-   const mage=liveModel(s,ref)?.mage;
-   if(!mage||mage.id===caster.id)continue;
-   const remaining=Math.max(0,mage.wizard.health-mage.wizard.damageCubes);
-   if(remaining>0)damage(s,mage,remaining,caster,actor,damageOrigin);
-  }
+  const ctx=context(s),previous=ctx.noDefeatRewards;
+  if(step.noRewards)ctx.noDefeatRewards=true;
+  try {
+   for(const ref of refs) {
+    const mage=liveModel(s,ref)?.mage;
+    if(!mage||mage.id===caster.id)continue;
+    const remaining=Math.max(0,mage.wizard.health-mage.wizard.damageCubes);
+    if(remaining<=0)continue;
+    (effect.defeated??=[]).push(ref);
+    damage(s,mage,remaining,caster,actor,damageOrigin);
+   }
+  } finally {ctx.noDefeatRewards=previous;}
   return;
  }
  if(step.effect==='DRAW_QUESTS_PER_NIGHTMARE') {
@@ -3542,13 +3687,15 @@ function resolveMomentBody(s:GameState,caster:Player,spell:Card,step:Moment,room
   return;
  }
  if(step.effect==='STEAL_TROPHY') {
-  const mage=liveModel(s,refs[0])?.mage;
-  if(!mage||mage.id===caster.id)return;
-  if(!mage.trophies.length){s.log.push(`${mage.name} has no trophy to steal.`);return;}
-  const trophy=mage.trophies[mage.trophies.length-1];
-  mage.trophies=mage.trophies.slice(0,-1);mage.kills=mage.trophies.length;
-  caster.trophies=[...caster.trophies,trophy];caster.kills=caster.trophies.length;
-  s.log.push(`${caster.name} steals a trophy from ${mage.name}.`);
+  for(const ref of refs) {
+   const mage=liveModel(s,ref)?.mage;
+   if(!mage||mage.id===caster.id)continue;
+   if(!mage.trophies.length){s.log.push(`${mage.name} has no trophy to steal.`);continue;}
+   const trophy=mage.trophies[mage.trophies.length-1];
+   mage.trophies=mage.trophies.slice(0,-1);mage.kills=mage.trophies.length;
+   caster.trophies=[...caster.trophies,trophy];caster.kills=caster.trophies.length;
+   s.log.push(`${caster.name} steals a trophy from ${mage.name}.`);
+  }
   return;
  }
  if(step.effect==='STEAL_SOLVED_QUEST') {
@@ -3605,7 +3752,7 @@ function resolveMomentBody(s:GameState,caster:Player,spell:Card,step:Moment,room
  }
  if(step.effect==='REMOVE_EVOCATION'&&step.chosen) {
   const e=liveModel(s,refs[0])?.evocation;
-  if(!e)return;
+  if(!e||removalImmune(getEvocationKind(e),spell))return;
   effect.removed={position:{...e.position},attack:evocationAttack(e),roomId:roomAt(s,e.position)?.id};
   removeEvocation(s,e,'removed');
   return;
@@ -3614,7 +3761,7 @@ function resolveMomentBody(s:GameState,caster:Player,spell:Card,step:Moment,room
   // The chosen evocation anchors the room (a room spell anchors on its target room); dummies and defeated anchors remove nothing.
   const anchor=liveModel(s,refs[0])?.evocation,origin=spell.target==='ROOM'&&refs.length?room:anchor?roomAt(s,anchor.position):undefined;
   if(!origin)return;
-  const options=s.evocations.filter(e=>e.playerId===caster.id&&(!step.archetype||e.archetype===step.archetype)&&inRoomPosition(origin,e.position));
+  const options=s.evocations.filter(e=>e.playerId===caster.id&&(!step.archetype||e.archetype===step.archetype)&&inRoomPosition(origin,e.position)&&!removalImmune(getEvocationKind(e),spell));
   if(!options.length){s.log.push(`${caster.name} has no eligible evocation to remove in ${origin.name}.`);return;}
   const chosenId=askChoice(s,caster.id,`remove|${caster.id}|${spell.id}`,`${spell.name}: remove one of your evocations in ${origin.name}?`,options.map(e=>({id:e.id,label:`${e.name} #${e.number??1}${e.upgrade?` (${UPGRADE_LABELS[e.upgrade]})`:''}`})),true);
   const e=options.find(model=>model.id===chosenId);
@@ -3773,6 +3920,7 @@ function resolveMomentBody(s:GameState,caster:Player,spell:Card,step:Moment,room
   return;
  }
  if(step.effect==='GAIN_VP') {
+  if(step.amount<=0){s.log.push(`${spell.name}: no VP gained.`);return;}
   awardVictoryPoints(s,caster.id,step.amount);
   s.log.push(`${caster.name} gains ${step.amount} VP.`);
   return;
@@ -3785,7 +3933,8 @@ function resolveMomentBody(s:GameState,caster:Player,spell:Card,step:Moment,room
  if(step.effect==='COMPLETE_QUEST') {
   const quests=heldQuests(caster).filter(q=>!q.completed&&!q.claimed);
   const moon=s.moon??1;
-  if(caster.victoryPoints<moon||!quests.length){s.log.push(`${spell.name}: no active quest can be completed.`);return;}
+  if(!quests.length){s.log.push(`${spell.name}: ${caster.name} has no active quest to complete.`);return;}
+  if(caster.victoryPoints<moon){s.log.push(`${spell.name}: ${caster.name} needs ${moon} VP to complete a quest in moon ${moon} but has ${caster.victoryPoints}; no quest is completed.`);return;}
   const id=quests.length===1?quests[0].id:askChoice(s,caster.id,`complete-quest|${caster.id}|${spell.id}`,
    `${spell.name}: choose an active quest to complete for ${moon} VP.`,quests.map(q=>({id:q.id,label:q.name})),true);
   const quest=quests.find(q=>q.id===id);
@@ -3956,7 +4105,7 @@ function castSpell(s: GameState, p: Player, command: Extract<GameAction,{type:'C
    assert(action.roomId,'Select a room'); room=getRoom(s,action.roomId!);
    assert(!room.startingFor,'Starting rooms cannot be targeted');
    assert(room.tiles.some(h=>spellReaches(s,spell,p.wizard.position,h)),'Room out of range');
-   if(!action.dummy)targets=[...s.players.filter(t=>inRoom(t,room!)).map(t=>modelTarget(s,t.id)),...s.evocations.filter(e=>room!.tiles.some(h=>hexKey(h)===hexKey(e.position))).map(e=>modelTarget(s,e.id))];
+ if(!action.dummy)targets=[...s.players.filter(t=>inRoom(t,room!)).map(t=>modelTarget(s,t.id)),...s.evocations.filter(e=>room!.tiles.some(h=>hexKey(h)===hexKey(e.position))).map(e=>modelTarget(s,e.id))].filter(t=>!ignoresSpellFrom(s,t.mage?.id??t.evocation!.id,p.id));
   } else {
    assert(!action.roomId,'Individual model spells cannot target a room');
    const inferSelf=spell.target==='SELF' && !action.targetPlayerId && !action.targetEvocationId;
@@ -3966,6 +4115,7 @@ function castSpell(s: GameState, p: Player, command: Extract<GameAction,{type:'C
    assert(inferSelf || (action.targetPlayerId?!!target.mage:!!target.evocation),'Target payload does not match the model kind');
    assert(spellCanTargetModel(spell,p.id,target.playerId,target.mage?'MAGE':'EVOCATION'),'Spell cannot target this model category or ownership');
    assert(spellFilterAllows(spell,p.id,target),'Spell cannot target this model');
+   assert(!ignoresSpellFrom(s,id,p.id),'That model ignores your spells');
    room=s.board.rooms.find(r=>r.tiles.some(h=>hexKey(h)===hexKey(target.position)));
    assert(!room?.startingFor,'Cannot target a model in its starting room');
    assert(spellReaches(s,spell,p.wizard.position,target.position),'Model out of range');targets=[target];
@@ -3997,10 +4147,13 @@ function castSpell(s: GameState, p: Player, command: Extract<GameAction,{type:'C
  if(action.slot!=='rapid')a.sequencedSpellUsed=true;
  s.log.push(freeWithinRoom?`${p.name} casts ${spell.name} through the Arena's rebuilt effect.`:reactive&&!action.dummy?`${p.name} activates a hidden spell for 1 action (no physical token).`:`${p.name} casts ${side==='DARK'?'the dark side of ':''}${spell.name}${action.dummy?' on a dummy (no model effects)':''} for 1 action (no physical token).`);
  if(!reactive||action.dummy)recordRecapCard(s,'CAST',p.id,printed,undefined,side);
- if(spell.ongoing&&!action.dummy)s.log.push(`${spell.name} remains ongoing: ${spell.ongoing.effects.map(describeInstruction).join(' ')}`);
+ if(spell.ongoing&&!action.dummy)s.log.push(`${spell.name} remains ongoing: ${[...(spell.ongoing.ignoreOtherSpells?[`${p.name} ignores every effect of the other mages’ spells.`]:[]),...spell.ongoing.effects.map(describeInstruction)].join(' ')}`);
  // Activation is not a cast and cannot trigger "when a spell is cast".
  if(!reactive)emitEvent(s,{event:'SPELL_CAST',actor,model:actor,roomId:room?.id,spellType:getSpellType(spell),sourceCard:spell});
  const protectedTargets=new Set<string>();
+ const ctx=context(s),wasSuppressed=ctx.suppress,hadNoProtections=ctx.noProtections;
+ if(spell.ignoreProtections&&!reactive){ctx.noProtections=true;s.log.push(`${spell.name}: Protection spells will not trigger while it resolves.`);}
+ try {
  if(!reactive&&getSpellType(spell)==='COMBAT')for(const ref of refs) {
   const prevented={value:false};
   emitEvent(s,{event:'SPELL_TARGETED',actor,model:ref,roomId:modelFeedbackTarget(s,ref)?.roomId,spellType:'COMBAT',sourceCard:spell,prevented});
@@ -4012,11 +4165,11 @@ function castSpell(s: GameState, p: Player, command: Extract<GameAction,{type:'C
   // mage defeat with its scoring and respawn) finishes before the next moment
   // resumes. Models defeated or destroyed meanwhile are skipped by later moments.
   if(enhanced)s.log.push(`${spell.name} is enhanced: ${face.enhancement!.text}`);
-  const ctx=context(s),wasSuppressed=ctx.suppress;
   if(spell.suppressReactions){ctx.suppress=true;s.log.push(`${spell.name}: Traps and Protections will not trigger while it resolves.`);}
   const preventMainEffect=spell.target!=='ROOM'&&refs.length===1&&protectedTargets.has(refs[0].id);
   try{resolveEffectMoments(s,p,spell,room,refs.filter(ref=>!protectedTargets.has(ref.id)),actor,'SPELL',protectedTargets,preventMainEffect);}finally{ctx.suppress=wasSuppressed;}
  }
+ } finally {ctx.noProtections=hadNoProtections;}
  afterAction(s);
 }
 
@@ -4277,7 +4430,11 @@ function runAction(state: GameState, action: GameAction, answers: DecisionAnswer
    }
    s.evocationActivation={evocationId:e!.id,playerId:p.id,movesRemaining:evocationMovement(e!),returnToAction:s.phase==='ACTION'};
   s.log.push(`${p.name} activates ${e!.name} #${e!.number??1} during the ${s.phase==='EVOCATION'?'free Evocation':'Action'} phase${s.phase==='ACTION'?' (1 action token)':''}: move ${evocationMovement(e!)}, attack ${evocationAttack(e!)}${attackBreakdown(e!)}.`);
-  modelEvent(s,'EVOCATION_ACTIVATED',snapshot(s,e!.id)!);break;
+  const altar=getEvocationKind(e!)==='ANCESTRAL_TOTEM'||getEvocationKind(e!)==='MYSTIC_TOTEM';
+  modelEvent(s,'EVOCATION_ACTIVATED',snapshot(s,e!.id)!);
+  // A forgotten altar has no attack or movement: its effect is the whole activation.
+  if(altar){activateForgottenAltar(s,p,e!);finishEvocation(s);}
+  break;
   }
   case 'BEGIN_EVOCATION_MOVEMENT': {
    const {active}=requireEvocation(s,p.id);assert(active.movesRemaining>0,'No evocation movement remaining');
@@ -4509,7 +4666,7 @@ function runAction(state: GameState, action: GameAction, answers: DecisionAnswer
   const quest=heldQuests(p).find(q=>q.id===action.questId)!;
    assert(quest && quest.completed && !quest.claimed,'Quest reward unavailable');
    if(quest.rewardAction)resolveQuestRewardAction(s,p,quest.rewardAction,{targetPlayerId:action.targetPlayerId,targetEvocationId:action.targetEvocationId,roomId:action.roomId,dummy:action.dummy});
-   awardVictoryPoints(s,p.id,quest.reward); p.questsCompleted++; quest.claimed=true;
+   withOrigin(s,'QUEST',()=>awardVictoryPoints(s,p.id,quest.reward)); p.questsCompleted++; quest.claimed=true;
    modelEvent(s,'QUEST_SOLVED',snapshot(s,p.id)!,snapshot(s,p.id)!,roomAt(s,p.wizard.position)?.id);
    s.log.push(`${p.name} resolves “${quest.name}” for +${quest.reward} VP.`);
    progressJinx(s,p,'VULNERABILITY');

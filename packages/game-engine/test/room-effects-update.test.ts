@@ -92,3 +92,36 @@ describe('Central room: discard cost',()=>{
   expect(()=>activate(s)).toThrow(/Discard 3 cards/);
  });
 });
+
+describe('Mirrors Room',()=>{
+ const mirrors=(s:GameState,rebuilt:boolean)=>{
+  const room=s.board.rooms.find(r=>r.color==='azure')!;
+  room.effect='MIRRORS_STANDARD';room.rebuiltEffect='MIRRORS_REBUILT';room.reconstructed=rebuilt;
+  stand(s,room.id);
+  return room;
+ };
+ it('standard: draws 1 random card from the discard',()=>{
+  const s=fixture();mirrors(s,false);
+  const [card]=s.library[0].cards.splice(0,1);s.players[0].discard.push(card);
+  const after=activate(s);
+  expect(after.players[0].hand.map(c=>c.id)).toContain(card.id);
+  expect(after.players[0].discard).toHaveLength(0);
+ });
+ it('rebuilt: activates as another room from this room, never as the BR room or Throne Room, counting as blue',()=>{
+  const s=fixture(),mirror=mirrors(s,true);
+  const grey=s.board.rooms.find(r=>r.color==='grey')!;
+  grey.effect='CEMETERY_STANDARD';grey.rebuiltEffect='CEMETERY_REBUILT';
+  s.players[0].quest=s.questDeck.splice(s.questDeck.findIndex(q=>q.name==='Shattered Illusion'),1)[0];
+  const paused=activate(s);
+  const decision=paused.pendingDecision as Extract<NonNullable<GameState['pendingDecision']>,{kind:'CHOICE'}>;
+  const offered=decision.options.map(option=>option.roomId);
+  expect(offered).toContain(grey.id);
+  expect(offered).not.toContain('room-0,0');
+  expect(offered).not.toContain(s.board.rooms.find(r=>r.name==='Throne Room')!.id);
+  expect(offered).not.toContain(mirror.id);
+  const done=applyAction(paused,{type:'RESPOND_CHOICE',playerId:'p1',key:decision.key,choiceId:grey.id});
+  const cadaver=done.evocations.find(e=>e.playerId==='p1'&&e.kind==='CADAVER')!;
+  expect(cadaver.position).toEqual(mirror.tiles[0]);
+  expect(done.players[0].quest).toMatchObject({name:'Shattered Illusion',progress:1});
+ });
+});

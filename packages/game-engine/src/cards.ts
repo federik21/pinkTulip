@@ -1,4 +1,4 @@
-import { Card, DarkSide, Effect, PhysicalEffect, PhysicalMoment, Element, EvocationKind, EventCard, GameState, JinxName, LibraryDeck, Moment, MomentEffect, Player, Quest, SpellSide, SpellType, TriggerCondition, UpgradeName } from './types';
+import { Card, DamageOrigin, DarkSide, Effect, PhysicalEffect, PhysicalMoment, Element, EvocationKind, EventCard, GameState, JinxName, LibraryDeck, Moment, MomentEffect, Player, Quest, SpellSide, SpellType, TriggerCondition, UpgradeName } from './types';
 
 export const ELEMENTS: readonly Element[] = ['air', 'fire', 'water', 'earth', 'evil', 'good', 'stars', 'wild'];
 export const ELEMENT_GLYPHS: Readonly<Record<Element, string>> = { air: '🜁', fire: '🜂', water: '🜄', earth: '🜃', evil: '☠', good: '✚', stars: '★', wild: '✦' };
@@ -54,7 +54,7 @@ export const getDarkSide = (card: Pick<Card, 'darkSide'>): DarkSide => card.dark
 // The card as it resolves when its dark side is cast. The shared PLACE Effect is kept; every light-side
 // property (reactive trigger, ongoing, enhancement, filters, type) is dropped.
 export function getDarkSideSpell(card: Card): Card {
- const { enhancement, trigger, triggerTarget, triggerSight, triggerText, triggerEffects, targetFrom, targetFilter, suppressReactions, ongoing, spellType, rulesText, darkSide, element: lightElement, ...shared } = card;
+ const { enhancement, trigger, triggerTarget, triggerSight, triggerText, triggerEffects, targetFrom, targetFilter, suppressReactions, ignoreProtections, ongoing, spellType, rulesText, darkSide, element: lightElement, ...shared } = card;
  void lightElement;
  const dark = getDarkSide(card);
  return {
@@ -221,7 +221,7 @@ export function upgradeLegacyCards(value: unknown): void {
  }
  if(node.kind==='SPELL'&&node.name==='Pain Mark'&&(node.schoolId==='agony'||String(node.id).startsWith('agony-'))) {
   const ongoing=node.ongoing as Card['ongoing'];
-  if(ongoing?.trigger.event==='DAMAGE_DEALT'&&!ongoing.trigger.damageOrigins) {
+  if(ongoing?.trigger?.event==='DAMAGE_DEALT'&&!ongoing.trigger.damageOrigins) {
    ongoing.trigger.damageOrigins=['MAGE_PHYSICAL','SPELL'];node.rulesText=painMarkRules;
   }
  }
@@ -598,7 +598,7 @@ export function createShamanicDeck(prefix: string, schoolId?: string): Card[] {
   { name: 'Binding Totem', spellType: 'CONTINGENCY', range: 1, target: 'ROOM', effects: mainEffects([m.summon('TOTEM', 'TARGET'), { effect: 'GAIN_VP', amount: 1 }]),
    rulesText: 'Summon a Totem in the target room, then gain 1 VP.' },
   { name: 'Astral Path', spellType: 'CONTINGENCY', range: 0, target: 'SELF', effects: unstableEffects([{ effect: 'COMPLETE_QUEST' }]),
-   rulesText: 'Choose one of your active quests. Lose VP equal to the moon level to complete it.' },
+   rulesText: 'Choose one of your active quests. Lose VP equal to the moon level to complete it (requires at least that many VP).' },
   { name: 'Earth Totem', spellType: 'PROTECTION', range: 0, target: 'SELF', effects: mainEffects([]),
    triggerText: 'When a combat spell targets you or you are about to suffer the effect of an ongoing combat spell',
    trigger: { event: 'SPELL_TARGETED', relation: 'SELF', relationTo: 'EVENT_MODEL', scope: 'ANY', spellTypes: ['COMBAT'] },
@@ -742,14 +742,81 @@ export function createLibrary(): LibraryDeck[] {
  ];
 }
 
-// A finite, separate supply. These original spells never recycle into a discard.
+// A finite, separate supply of 10 two-sided Forgotten spells (one copy each). They never recycle into a discard.
+const ANY = Number.POSITIVE_INFINITY;
+const sameAmount = { from: 'EVENT_AMOUNT', per: 1, each: 1 } as const;
+// Cursed Bond: mirror what the bound mage gains (VP) or does (damage / cubes) through the listed sources.
+const cursedBond = (origins: DamageOrigin[], second: 'DAMAGE_DEALT' | 'CUBE_PLACED'): NonNullable<Card['ongoing']> => ({
+ trigger: { event: 'VP_CHANGED', relation: 'ANY', scope: 'BOUND_MODEL', damageOrigins: origins, minAmount: 1 },
+ anyOf: [{ event: second, relation: 'ANY', scope: 'BOUND_MODEL', damageOrigins: origins, minAmount: 1, ...(second === 'DAMAGE_DEALT' ? { actorKind: 'MAGE' as const } : {}) }],
+ effects: [
+  { effect: 'GAIN_VP', amount: 0, scale: sameAmount, target: 'OWNER', onEvent: 'VP_CHANGED' },
+  second === 'DAMAGE_DEALT'
+   ? { effect: 'DAMAGE', amount: 0, scale: sameAmount, target: 'BOUND_MODEL', onEvent: 'DAMAGE_DEALT' }
+   : { effect: 'INSTABILITY', amount: 0, scale: sameAmount, scope: 'CASTER_ROOM', target: 'OWNER', onEvent: 'CUBE_PLACED' },
+ ],
+});
+const pullIntoRoom: Moment = { effect: 'PULL_INTO_ROOM', distance: 1 };
 export function createPowerfulDeck(): Card[] {
- const patterns: Omit<Card,'id'|'kind'>[] = [
-  {name:'Rosefall',effects: mainEffects([moment.instability(3), moment.damage(6)]), range:3,target:'ROOM'},
-  {name:'Sovereign Wrath',effects: mainEffects([moment.instability(1), moment.damage(8)]), range:4,target:'MODEL'},
-  {name:'Worldbreaker',effects: mainEffects([moment.instability(4), moment.damage(4)]), range:2,target:'ROOM'},
+ const cards: Omit<Card, 'id' | 'kind' | 'powerful'>[] = [
+  { name: "Ancient's Symbol", spellType: 'CONTINGENCY', element: 'wild', range: ANY, target: 'ROOM',
+   effects: unstableEffects([moment.summon('ANCESTRAL_TOTEM', 'TARGET')]), rulesText: 'Summon the Ancestral Totem in any room.',
+   darkSide: { spellType: 'CONTINGENCY', element: 'wild', range: ANY, target: 'ROOM', moments: [moment.summon('MYSTIC_TOTEM', 'TARGET')], rulesText: 'Summon the Mystic Totem in any room.' } },
+  { name: 'Arcane Barrage', spellType: 'COMBAT', element: 'earth', range: ANY, target: 'MODEL',
+   effects: mainEffects([moment.damage(6)]), rulesText: 'Inflict 6 damage on any model.',
+   darkSide: { spellType: 'COMBAT', element: 'earth', range: ANY, target: 'ROOM', moments: [moment.instability(5)], rulesText: 'Place 5 instability in any room.' } },
+  { name: 'Cursed Bond', spellType: 'CONTINGENCY', element: 'wild', range: 2, target: 'MAGE',
+   effects: unstableEffects([]), ongoing: cursedBond(['SPELL'], 'DAMAGE_DEALT'),
+   rulesText: 'Ongoing: each time the target gains VP or inflicts damage through a spell effect, you gain the same VP, or inflict the same damage on them.',
+   darkSide: { spellType: 'CONTINGENCY', element: 'wild', range: 2, target: 'MAGE', moments: [], ongoing: cursedBond(['QUEST', 'EVENT'], 'CUBE_PLACED'),
+    rulesText: 'Ongoing: each time the target gains VP or places cubes through a quest or event effect, you gain the same VP, or place the same number of cubes in your room.' } },
+  { name: 'Killer Fog', spellType: 'COMBAT', element: 'air', range: ANY, target: 'MAGE',
+   effects: unstableEffects([moment.damage(4), { effect: 'CONVERT', amount: 2, scope: 'OTHER_MAGES' }]),
+   rulesText: 'Inflict 4 damage on any mage, then convert 2 damage on each other mage.',
+   darkSide: { spellType: 'COMBAT', element: 'air', range: ANY, target: 'MAGE', moments: [moment.damage(2), { effect: 'CONVERT', amount: 4, scope: 'OTHER_MAGES' }],
+    rulesText: 'Inflict 2 damage on any mage, then convert 4 damage on each other mage.' } },
+  { name: 'Moskstraumen', spellType: 'COMBAT', element: 'water', range: 2, target: 'ROOM',
+   effects: mainEffects([pullIntoRoom, pullIntoRoom, pullIntoRoom, { effect: 'DAMAGE', amount: 4, scope: 'TARGET_ROOM' }]),
+   rulesText: 'Three times: you may place a model within range 1 of the target room inside it. Then inflict 4 damage in the target room.',
+   darkSide: { spellType: 'COMBAT', element: 'water', range: 2, target: 'ROOM', moments: [moment.damage(4), moment.instability(4)],
+    rulesText: 'Inflict 4 damage in the target room, then place 4 instability there.' } },
+  { name: 'Opera', spellType: 'CONTINGENCY', element: 'stars', range: 0, target: 'SELF',
+   effects: unstableEffects([{ effect: 'GAIN_VP', amount: 3 }]), ongoing: { effects: [], ignoreOtherSpells: true },
+   rulesText: 'Gain 3 VP once. Ongoing: ignore every effect of the other mages’ spells.',
+   darkSide: { spellType: 'COMBAT', element: 'stars', range: ANY, target: 'ROOM', moments: [moment.summon('ALBEDO', 'TARGET'), moment.activateEvocation('ALBEDO')],
+    rulesText: 'Summon Albedo in any room; it activates.' } },
+  { name: 'Prismatic Cage', spellType: 'COMBAT', element: 'stars', range: 2, target: 'MAGE', lightOnly: true,
+   effects: mainEffects([{ effect: 'CHOOSE_ONE', options: [
+    { label: 'Inflict 3 damage on the target', moments: [moment.damage(3)] },
+    { label: 'Convert 3 damage on the target', moments: [moment.convert(3)] },
+    { label: 'Place 2 instability in the target room', moments: [moment.instability(2)] },
+    { label: 'Inflict 2 damage in the target room', moments: [{ effect: 'DAMAGE', amount: 2, scope: 'TARGET_ROOM' }] },
+    { label: 'Place the target in your room and inflict 1 damage on it', moments: [{ effect: 'PLACE_TARGET_IN_CASTER_ROOM' }, moment.damage(1)] },
+   ] }]),
+   rulesText: 'Choose one: inflict 3 damage on the target; convert 3 damage on the target; place 2 instability in the target room; inflict 2 damage in the target room; or place the target in your room and inflict 1 damage on it.' },
+  { name: 'Supreme Fireball', spellType: 'COMBAT', element: 'fire', range: 2, target: 'ROOM', ignoreProtections: true,
+   effects: unstableEffects([moment.damage(3), { effect: 'DAMAGE', amount: 2, scope: 'ADJACENT_ROOMS' }]),
+   rulesText: 'Ignore Protection spells. Inflict 3 damage in the target room, then 2 damage in the target room and in each room within range 1 of it.',
+   darkSide: { spellType: 'COMBAT', element: 'fire', range: 2, target: 'ROOM', moments: [moment.damage(5), { effect: 'INSTABILITY', amount: 0, scale: { from: 'DAMAGED_MODELS', per: 1, each: 2, max: 8 } }],
+    rulesText: 'Inflict 5 damage in the target room, then place 2 instability there for each model damaged by this effect (up to 8).' } },
+  { name: 'Wish', spellType: 'TRAP', element: 'wild', range: 0, target: 'SELF', lightOnly: true,
+   triggerText: 'When you are defeated', trigger: { event: 'MAGE_DEFEATED', relation: 'SELF', relationTo: 'EVENT_MODEL', scope: 'ANY' }, triggerTarget: 'EVENT_MODEL',
+   effects: unstableEffects([{ effect: 'CHOOSE_ONE', options: [
+    { label: 'Draw and complete 2 second-moon quests', moments: [{ effect: 'DRAW_COMPLETED_QUESTS', amount: 2, moon: 2 }] },
+    { label: 'Take 1 trophy from each other mage and gain 2 VP', moments: [{ effect: 'STEAL_TROPHY', scope: 'OTHER_MAGES' }, { effect: 'GAIN_VP', amount: 2 }] },
+    { label: 'Steal 3 VP from a mage', moments: [{ effect: 'STEAL_VP', amount: 3, scope: 'CHOSEN_MAGE' }] },
+    { label: 'Convert all damage on a mage, then inflict 3 damage on them', moments: [{ effect: 'CONVERT', amount: 99, scope: 'CHOSEN_MAGE' }, { effect: 'DAMAGE', amount: 3, scope: 'CHOSEN_MAGE' }] },
+    { label: 'You are not defeated: heal all your damage and gain 2 VP', moments: [{ effect: 'HEAL', amount: 99, scope: 'CASTER' }, { effect: 'GAIN_VP', amount: 2 }] },
+   ] }]),
+   rulesText: 'When you are defeated, choose one: draw 2 second-moon quests, already completed (solve them as a free action during your turn); take 1 trophy from each other mage and gain 2 VP; steal 3 VP from a mage; convert all damage on a mage, then inflict 3 damage on them; or you are not defeated: heal all your damage and gain 2 VP.' },
+  { name: 'Word of Death', spellType: 'COMBAT', element: 'evil', range: 0, target: 'ROOM',
+   effects: unstableEffects([{ effect: 'DEFEAT_TARGET', scope: 'ADJACENT_ROOMS', magesOnly: true, noRewards: true }, { effect: 'GAIN_VP', amount: 0, scale: { from: 'DEFEATED', per: 1, each: 2, max: 6 } }]),
+   rulesText: 'Defeat each other mage in your room and in each room within range 1 of it. Nobody gains the defeat VP rewards; you gain 2 VP for each mage defeated this way (up to 6).',
+   darkSide: { spellType: 'COMBAT', element: 'fire', range: 1, target: 'MAGE', moments: [{ effect: 'DEFEAT_TARGET', noRewards: true }, { effect: 'GAIN_VP', amount: 5 }],
+    rulesText: 'Defeat the target mage; nobody gains the defeat VP rewards. Gain 5 VP.' } },
  ];
- return shuffle(Array.from({length:12},(_,i)=>({...patterns[i%patterns.length],id:`powerful-${i+1}`,kind:'SPELL' as const,powerful:true})));
+ const slug = (name: string) => name.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '');
+ return shuffle(cards.map(card => ({ ...card, id: `powerful-${slug(card.name)}`, kind: 'SPELL' as const, powerful: true })));
 }
 
 export function createEvents(): EventCard[] {

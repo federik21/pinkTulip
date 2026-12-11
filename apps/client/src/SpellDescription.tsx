@@ -32,30 +32,36 @@ const SCALE_SOURCES: Record<AmountScale['from'], string> = {
  REVEALED_ELEMENT: 'symbol (or wild) on your other revealed spells',
  HEALED: 'damage healed by this effect',
  TARGET_NIGHTMARES: 'Nightmare assigned to the target',
+ DAMAGED_MODELS: 'model damaged by this effect',
+ DEFEATED: 'mage defeated by this effect',
 };
 function scaleSource(scale: AmountScale) {
  return scale.from === 'REVEALED_ELEMENT' && scale.element ? `${scale.element} ${SCALE_SOURCES.REVEALED_ELEMENT}` : SCALE_SOURCES[scale.from];
 }
-function amountText(moment: { amount?: number; scale?: AmountScale }) {
+function amountText(moment: { amount?: number; scale?: AmountScale; onEvent?: string }) {
  const { scale, amount = 0 } = moment;
  if (!scale) return String(amount);
+ if (moment.onEvent && scale.from === 'EVENT_AMOUNT') return 'the same';
  return `${amount > 0 ? `${amount} + ` : ''}${scale.each} per ${scale.per > 1 ? `${scale.per} ` : ''}${scaleSource(scale)}${scale.max !== undefined ? ` (max ${scale.max})` : ''}`;
 }
 
+// Ongoing spells with several triggers (Cursed Bond) say which trigger each instruction answers.
+const ON_EVENT_LABELS: Record<string, string> = { VP_CHANGED: 'When they gain VP', DAMAGE_DEALT: 'When they inflict damage', CUBE_PLACED: 'When they place cubes' };
 function MomentChip({moment,target}:{moment:Moment;target:Card['target']}) {
- const choose=(moment as { choose?: { label: string } }).choose;
+ const {choose,onEvent}=moment as { choose?: { label: string }; onEvent?: string };
  const chip=<MomentChipBody moment={moment} target={target}/>;
- return choose?<span className="choose-effect">{choose.label}: {chip}</span>:chip;
+ const label=choose?.label??(onEvent?ON_EVENT_LABELS[onEvent]:undefined);
+ return label?<span className="choose-effect">{label}: {chip}</span>:chip;
 }
 
 function MomentChipBody({moment,target}:{moment:Moment;target:Card['target']}) {
  const prefix=momentConditionText(moment.when);
  switch(moment.effect) {
-  case 'DAMAGE':return <span>⚔ {prefix}Inflict {amountText(moment)}{moment.area?moment.area.choose?` · a different model within range ${moment.area.range} of target`:` · each other mage within range ${moment.area.range} of target`:moment.scope==='TARGET_ROOM'?' · every model in target room':moment.scope==='CASTER_ROOM'?' · enemy models in your room':target==='ROOM'?' · enemy models in target room':''}</span>;
+  case 'DAMAGE':return <span>⚔ {prefix}Inflict {amountText(moment)}{moment.area?moment.area.choose?` · a different model within range ${moment.area.range} of target`:` · each other mage within range ${moment.area.range} of target`:moment.scope==='TARGET_ROOM'?' · every model in target room':moment.scope==='CASTER_ROOM'?' · enemy models in your room':moment.scope==='ADJACENT_ROOMS'?' · enemy models in target room and rooms within range 1':moment.scope==='CHOSEN_MAGE'?' · that mage':target==='ROOM'?' · enemy models in target room':''}</span>;
   case 'PAIN':return <span>✦ {prefix}{moment.optional?'May suffer ':''}Pain {amountText(moment)}</span>;
   case 'INSTABILITY':return <span>◆ {prefix}{amountText(moment)} instability{moment.scope==='CASTER_ROOM'?' · caster’s room':target==='ROOM'?' · target room':''}</span>;
   case 'HEAL':return <span className="heal-effect">♥ {prefix}{moment.amount} heal{moment.scope==='TARGET_ROOM'?' · all models in target room':''}</span>;
-  case 'CONVERT':return <span className="convert-effect">↻ {prefix}{moment.amount} convert · {moment.scope==='TARGET_ROOM'?'damage on every model in target room':target==='ROOM'?'room cubes':'damage cubes'}</span>;
+  case 'CONVERT':return <span className="convert-effect">↻ {prefix}{moment.amount>=99?'All':moment.amount} convert · {moment.scope==='TARGET_ROOM'?'damage on every model in target room':moment.scope==='OTHER_MAGES'?'damage on each other mage':moment.scope==='CHOSEN_MAGE'?'damage on a mage of your choice':target==='ROOM'?'room cubes':'damage cubes'}</span>;
   case 'BLACK_ROSE_CONVERT':return <span className="convert-effect">✺ {prefix}BR convert {moment.amount}{moment.scope==='CASTER'?' · your mage · last damage from other mages':''}</span>;
   case 'SUMMON':return <span className="summon-effect">✧ {prefix}Summon {moment.kind==='CHOICE'?`an evocation of your choice${moment.maxHealth!==undefined?` (max ${moment.maxHealth} health)`:''}`:moment.kind==='EVENT_MODEL'?'the lost evocation again':moment.kind}</span>;
   case 'REMOVE_EVOCATION':return <span className="summon-effect">✕ {prefix}{moment.chosen?'Remove the target evocation':`May remove one of your ${moment.archetype==='UNDEAD'?'undead evocations':moment.archetype==='CONSTRUCT'?'constructs':'evocations'} in the target room`}</span>;
@@ -88,6 +94,11 @@ function MomentChipBody({moment,target}:{moment:Moment;target:Card['target']}) {
   case 'DISCARD_EVENT':return <span>✕ {prefix}Discard 1 event</span>;
   case 'MOVE_ALTAR':return <span>→ {prefix}Move an Altar up to {moment.distance}</span>;
   case 'REDIRECT_DAMAGE':return <span>🛡 {prefix}One of your evocations may suffer the damage instead</span>;
+  case 'CHOOSE_ONE':return <span>☰ {prefix}Choose one: {moment.options.map(option=>option.label).join(' · ')}</span>;
+  case 'PULL_INTO_ROOM':return <span>→ {prefix}Place a model within range {moment.distance} inside the target room</span>;
+  case 'PLACE_TARGET_IN_CASTER_ROOM':return <span>→ {prefix}Place the target in your room</span>;
+  case 'DRAW_COMPLETED_QUESTS':return <span>☷ {prefix}Draw {moment.amount} completed {moment.moon===2?'second':'third'}-moon quests</span>;
+  case 'DEFEAT_TARGET':return <span>☠ {prefix}Defeat {moment.scope==='ADJACENT_ROOMS'?'each other mage in target room and rooms within range 1':'the target'}{moment.noRewards?' · nobody gains defeat VP rewards':''}</span>;
  }
 }
 

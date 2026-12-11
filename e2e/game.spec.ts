@@ -82,7 +82,7 @@ async function renderedPhase(page: Page) {
 }
 
 async function expectTokens(page: Page, name: string, tokens: number) {
-  await expect(player(page, name).locator('summary .player-stats').filter({ hasText: /^⚡/ }))
+  await expect(player(page, name).locator('.mage-summary .player-stats').filter({ hasText: /^⚡/ }))
     .toHaveText(`⚡ ${tokens} tokens`);
 }
 
@@ -110,7 +110,7 @@ async function expectActions(mage: Mage, left: number) {
 }
 
 async function tokensOf(mage: Mage) {
-  return Number((await player(mage.page, mage.name).locator('summary .player-stats').filter({ hasText: /^⚡/ }).textContent())!.match(/⚡ (\d+)/)![1]);
+  return Number((await player(mage.page, mage.name).locator('.mage-summary .player-stats').filter({ hasText: /^⚡/ }).textContent())!.match(/⚡ (\d+)/)![1]);
 }
 
 // A broadcast and its request ACK can render separately. Require coherent ownership
@@ -201,8 +201,8 @@ async function expectAttributes(pages: Page[], count = pages.length) {
       const stats = mage.locator('dl.secondary-attributes');
       await expect(stats.locator('dt')).toHaveText(['Max HP', 'Attack', 'Movement', 'Quest limit']);
       await expect(stats.locator('dd')).toHaveText(['10', '2', '2', '2']);
-      await expect(mage.locator('summary .critical-attributes dt')).toHaveText('Cards');
-      await expect(mage.locator('summary .critical-attributes dd')).toHaveText(/^\d+\/7$/);
+      await expect(mage.locator('.mage-summary .critical-attributes dt')).toHaveText('Cards');
+      await expect(mage.locator('.mage-summary .critical-attributes dd')).toHaveText(/^\d+\/7$/);
       const meter = page.locator(`.player[data-player-id="${id}"] .health`);
       await expect(meter).toHaveAttribute('aria-valuemax', '10');
       const damage = Number(await meter.getAttribute('aria-valuenow'));

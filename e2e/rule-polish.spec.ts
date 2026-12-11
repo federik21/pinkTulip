@@ -353,9 +353,9 @@ test('damage bars count wounds with owner, Black Rose and unattributed segments,
 
 test('held powers cannot target or cast; prepared powers use the normal slot command',async ({page})=>{
  const game=fixtureState();
- const power=game.powerfulDeck.find(c=>c.target==='ROOM')!;
+ const power=game.powerfulDeck.find(c=>c.name==="Ancient's Symbol")!;
  game.players[0].hand=[power];
- game.players[0].prepared.slot1={card:{...power,id:'prepared-power',name:'Prepared Rosefall'},used:false};
+ game.players[0].prepared.slot1={card:{...power,id:'prepared-power',name:'Prepared Symbol'},used:false};
  const wire=await mount(page,game);
  const held=page.locator('.powerful-panel .spell');
  await expect(held).toBeDisabled();await expect(held).toContainText('Prepare in a later round');
@@ -363,7 +363,7 @@ test('held powers cannot target or cast; prepared powers use the normal slot com
  await expect(page.locator('.room-detail button')).toHaveCount(0);
  expect(wire.commands).toEqual([]);
  await page.locator('.prepared .spell').click();await hex(page,'room-0,0').click();
- await page.getByRole('button',{name:'Cast Prepared Rosefall here',exact:true}).click();
+ await page.getByRole('button',{name:'Cast Prepared Symbol here',exact:true}).click();
  await expect.poll(()=>wire.commands.length).toBe(1);
  expect(wire.commands[0].action).toEqual({type:'CAST_SPELL',playerId:'p1',slot:'slot1',roomId:'room-0,0'});
  expect(wire.commands.some(command=>command.action.type==='CAST_POWERFUL_SPELL')).toBe(false);
@@ -468,8 +468,8 @@ test('active own evocation can attack or finish with mage details and opponent r
  game.evocations=[model('active-own','p1',2)];
  game.evocationActivation={evocationId:'active-own',playerId:'p1',movesRemaining:2,returnToAction:false};
  const wire=await mount(page,game);
- for(const summary of await page.locator('.player summary').all())await summary.click();
- await expect(page.locator('.player[open]')).toHaveCount(0);
+ for(const toggle of await page.locator('.player .mage-disclosure-hint').all())await toggle.click();
+ await expect(page.locator('.player[data-open="true"]')).toHaveCount(0);
  await selectControlTab(page,'Evocations');
  await expect(page.locator('#retinue-p1')).toBeVisible();
  await expect(page.locator('#retinue-p2')).toBeHidden();
@@ -600,7 +600,7 @@ test('Black Rose score, first player and Black Rose game-over winner are public 
  await expect(page.locator('.black-rose-score')).toContainText('35 VP');
  await expect(page.locator('.black-rose-score')).toContainText('3 kills');
  await expect(player(page,'p1').getByRole('img',{name:'First player',exact:true})).toBeVisible();
- await expectReference(page,'round 3');
+ await expectReference(page,'no round limit');
  for(const text of ['4 cubes · 2 / 1 / 0 VP','5 cubes · 4 / 2 / 1 VP','6 cubes · 5 / 3 / 1 VP','10 cubes · 6 / 3 / 1 VP','Black Rose competes for kills, not quests'])await expectReference(page,text);
  game.phase='GAME_OVER';game.currentPlayerId=null;game.activation=null;game.winner=BLACK_ROSE_ID;game.endgameScored=true;wire.update(game);await dismissOverlay(page);
  await expect(page.locator('.victory h2')).toHaveText('♛ Black Rose wins');

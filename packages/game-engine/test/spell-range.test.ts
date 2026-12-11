@@ -100,7 +100,8 @@ describe('authoritative straight-line spell range',()=>{
   const {g}=fixture('ROOM',{q:1,r:1},4);
     g.library[0].cards.push(g.players[0].prepared.slot1!.card);
   g.players[0].prepared={rapid:null,slot1:null,slot2:null,slot3:null};
-  const [power]=g.powerfulDeck.splice(g.powerfulDeck.findIndex(c=>c.target===targetType),1);
+  // Range-2 forgotten spells that resolve without asking anything.
+  const [power]=g.powerfulDeck.splice(g.powerfulDeck.findIndex(c=>c.name===(targetType==='ROOM'?'Supreme Fireball':'Cursed Bond')),1);
   g.players[0].prepared.rapid={card:power,used:false};
   const targeting=targetType==='ROOM'?{roomId:'room-1,1'}:{targetPlayerId:'p2'};
   const action:GameAction={type:'CAST_SPELL',playerId:'p1',slot:'rapid',...targeting};

@@ -124,10 +124,7 @@
 .players-panel>h2{font-size:25px;margin-bottom:8px}
 .roster-help{margin:0 0 12px;font-size:10px}
 .players-panel .player.mage-disclosure{display:block;width:100%;padding:0;border:1px solid var(--border);border-radius:8px;margin:10px 0;overflow:hidden}
-.mage-summary{display:block;list-style:none;padding:12px;cursor:pointer}
-.mage-summary::-webkit-details-marker{display:none}
-.mage-summary::marker{content:''}
-.mage-summary:hover{background:#ffffff04}
+.mage-summary{display:block;padding:12px}
 .mage-summary .player-heading{align-items:flex-start}
 .mage-color-name{display:block;margin-top:3px;letter-spacing:.3px}
 .mage-summary .player-heading>b{font-size:23px}
@@ -142,11 +139,9 @@
 .mage-critical-stats .player-stats{margin:0;font-size:11px;white-space:nowrap}
 .active-magic-counts{display:block;font-size:11px;line-height:1.6;color:#d8c1e5;margin:6px 0;overflow-wrap:anywhere}
 .mage-summary>small{display:block;font-size:10px}
-.mage-disclosure-hint{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;font-size:10px}
-.mage-disclosure .when-open{display:none}
-.mage-disclosure[open] .when-open{display:inline}
-.mage-disclosure[open] .when-closed{display:none}
-.mage-disclosure[open] .mage-disclosure-hint>span:last-child{transform:rotate(180deg)}
+.players-panel .mage-disclosure-hint{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin-top:8px;padding:6px 0 0;border:0;border-radius:0;background:none;color:var(--muted);font-size:10px;text-align:left}
+.players-panel .mage-disclosure-hint:hover:not(:disabled){background:none;color:#e7d3ae}
+.mage-disclosure[data-open="true"] .mage-disclosure-hint>span:last-child{transform:rotate(180deg)}
 .mage-secondary{padding:0 12px 12px;border-top:1px solid var(--border)}
 .mage-secondary .mage-attributes{grid-template-columns:repeat(2,minmax(0,1fr))}
 .mage-secondary .player-actions{margin-top:6px}
