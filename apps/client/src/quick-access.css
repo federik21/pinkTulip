@@ -143,7 +143,7 @@
 .zoom-controls .zoom-level{min-width:60px;font-size:12px;font-weight:600;letter-spacing:.3px}
 .zoom-controls button:disabled{opacity:.4}
 .board-viewport{touch-action:pan-x pan-y}
-.board-panel.board-background{position:fixed;inset:0;z-index:0;padding:0;border:0;border-radius:0;background:radial-gradient(circle at 20% 0,#33223555 0,transparent 50%),#0f0d13;box-shadow:none}
+.board-panel.board-background{position:fixed;inset:0 0 var(--spell-tray-h,0px) 0;z-index:0;padding:0;border:0;border-radius:0;background:radial-gradient(circle at 20% 0,#33223555 0,transparent 50%),#0f0d13;box-shadow:none}
 /* Top HUD: phase string, map tools, notices and the acting-mage strip float over the map. */
 .top-hud{position:fixed;z-index:100;top:0;left:0;right:0;display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:10px 14px 0;pointer-events:none}
 .top-hud>*{pointer-events:auto}
@@ -153,7 +153,15 @@
 .top-hud .board-tools{flex:0 1 auto;padding:6px 8px;border:1px solid #705a3f;background:#15111bd6;border-radius:10px;backdrop-filter:blur(6px)}
 .top-hud .turn-banner{position:static;width:min(1100px,100%);box-sizing:border-box;margin:0 auto}
 .top-hud .top-hud-notice{width:min(640px,100%);box-sizing:border-box;margin:0 auto;background:#241a1fee}
-.board-panel.board-background .board-viewport{width:100vw;height:100dvh;max-width:none;border-radius:0;padding:150px 16px 16px;overflow:auto;overscroll-behavior:contain;cursor:grab}
+.board-panel.board-background .board-viewport{width:100vw;height:100%;max-width:none;border-radius:0;padding:150px 16px 16px;overflow:auto;overscroll-behavior:contain;cursor:grab}
+/* Spell and physical-action tray: a full-width strip under the map. The dock floats over its bottom padding. */
+.app.has-spell-tray,:root:has(.app.has-spell-tray){--spell-tray-h:250px}
+.spell-tray{position:fixed;z-index:60;left:0;right:0;bottom:0;height:auto;min-height:var(--spell-tray-h);box-sizing:border-box;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;padding:12px 14px calc(88px + env(safe-area-inset-bottom,0px));border-top:1px solid #6f5a3d44;background:#120f1673;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 -10px 30px #0006}
+.spell-tray>.phase-panel{margin:0;padding:0;border:0;background:none;box-shadow:none}
+.spell-tray .section-heading h2{font-size:20px;margin:0}
+.spell-tray .hint,.spell-tray .notice{margin:6px 0}
+:root:has(.app.has-spell-tray) .quick-modes,:root:has(.app.has-spell-tray) .room-detail:not(.quick-target){bottom:calc(var(--spell-tray-h) + 8px)}
+
 .board-viewport.is-panning{cursor:grabbing;user-select:none}
 .board-viewport.is-panning .hex{cursor:grabbing}
 .board-panel.board-background .board{margin:auto;min-width:720px}
@@ -163,10 +171,15 @@
  .top-hud .phase-string-overlay{flex-basis:100%;max-width:none;font-size:11px;padding:7px 10px}
  .top-hud .board-tools{flex:1 1 100%;justify-content:space-between}
  .board-panel.board-background .board-viewport{padding:200px 8px 16px}
+ .app.has-spell-tray,:root:has(.app.has-spell-tray){--spell-tray-h:250px}
  .room-detail:not(.quick-target){width:calc(100% - 16px);bottom:calc(80px + env(safe-area-inset-bottom,0px));padding:9px 10px}
  .quick-access button>small{font-size:8.5px;letter-spacing:0}
  .quick-access button{padding:5px 1px}
 }
+.app.tray-hidden,:root:has(.app.tray-hidden){--spell-tray-h:0px}
+.app.tray-hidden .spell-tray{display:none}
+.room-detail .room-info.is-hidden{display:none}
+.room-detail:not(:has(> :not(.room-info.is-hidden))){display:none}
 /* Phase window: lobby, setup, study, preparation and event panels sit in the floating dashboard. */
 .is-floating #controls-panel-phase{max-height:min(68dvh,720px)}
 #controls-panel-phase>*+*{margin-top:14px}
@@ -209,6 +222,16 @@
 .jinx-card p{margin:4px 0;font-size:12px}
 .jinx-compact .jinx-card{padding:6px 10px}
 
-.control-banner .action-choices .momentum-button,.control-banner .action-choices .evocations-button{grid-column:1/-1}
 .momentum-button[aria-pressed="true"]{box-shadow:0 0 0 2px #f3cd8d,0 0 14px #d7b67b66}
+.action-token{width:110px;height:110px;min-width:110px;min-height:110px;padding:8px;border-radius:10px;justify-self:center;align-self:center;font-size:15px;font-weight:700;line-height:1.2;white-space:normal;border-color:#5b4156;color:#f3cd8d;background:radial-gradient(ellipse at 60% 50%,#7e4b6025,transparent 75%),#241c29}
+.action-token.available{border-color:#d7b67b}
+.action-token.spent{opacity:.35;border-style:dashed}
+.cards.prepared.action-grid{grid-template-columns:repeat(5,110px);justify-content:center;gap:10px;align-items:start;margin:8px 0}
+.is-floating .cards.prepared.action-grid{display:grid;overflow:visible;scroll-snap-type:none;padding:3px 0 0}
+.is-floating .cards.prepared.action-grid .spell{flex:none;min-height:0;padding:4px}
+.action-slot-empty{width:110px;height:1px}
+.action-token-menu{display:grid;gap:8px;margin:8px 0;padding:12px;border:1px solid #d7b67b99;border-radius:10px;background:#1b1720;box-shadow:0 10px 30px #0008}
+.action-token-menu .close-menu{justify-self:end}
+.tray-popup{position:fixed;z-index:120;left:50%;transform:translateX(-50%);bottom:calc(var(--spell-tray-h,330px) + 8px);width:min(560px,calc(100% - 24px));max-height:calc(100dvh - var(--spell-tray-h,330px) - 24px);overflow:auto;box-sizing:border-box;margin:0;padding:12px;display:grid;gap:8px;background:#1b1720;border:1px solid #d7b67b99;border-radius:10px;box-shadow:0 10px 30px #0008}
+.tray-popup p{margin:0}
 .momentum-help p{margin:4px 0 0}

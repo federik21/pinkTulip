@@ -92,13 +92,13 @@ function renderAlphaMarkdown(markdown:string) {
  });
 }
 
-function SpellCard({card,label,selected,disabled,onClick,used=false,side,chooseSide=false,onSideChange,half=false}:{card:Card;label?:string;selected?:boolean;disabled?:boolean;onClick?:()=>void;used?:boolean;side?:SpellSide;chooseSide?:boolean;onSideChange?:(side:SpellSide)=>void;half?:boolean}) {
+function SpellCard({card,label,selected,disabled,dimmed=false,onClick,used=false,side,chooseSide=false,onSideChange,half=false}:{card:Card;label?:string;selected?:boolean;disabled?:boolean;dimmed?:boolean;onClick?:()=>void;used?:boolean;side?:SpellSide;chooseSide?:boolean;onSideChange?:(side:SpellSide)=>void;half?:boolean}) {
  const hasImage=!!getCardImage(card);
  const sideIsChosen=side!==undefined&&!chooseSide;
  const showLight=!sideIsChosen||side==='LIGHT';
  const showDark=!card.lightOnly&&(!sideIsChosen||side==='DARK');
  const lightType=getSpellType(card);
- const className=`spell ${card.powerful?'powerful':''} ${selected?'chosen':''} ${used?'used':''} ${disabled?'is-disabled':''} ${chooseSide?'side-choice':''} ${hasImage?'spell-image':''}`;
+ const className=`spell ${card.powerful?'powerful':''} ${selected?'chosen':''} ${used?'used':''} ${disabled||dimmed?'is-disabled':''} ${chooseSide?'side-choice':''} ${hasImage?'spell-image':''}`;
  if(hasImage) {
   const dark=side==='DARK'&&!card.lightOnly;
   const labelNode=label&&<span className="spell-card-label">{label}</span>;
@@ -177,7 +177,7 @@ function PreparationPanel({me,send}:{me:Player;send:Send}) {
  };
  if(me.preparationDone)return <div className="notice">✓ Spells prepared. Waiting for the other mages.</div>;
  if(me.hand.length>me.cardLimit)return <HandLimitPanel me={me} send={send}/>;
- return <section className="phase-panel preparation-panel"><span className="eyebrow">Plan your sequence</span><h2>Prepare 2–4 spells</h2><p>Tap a dashed light or dark face to choose the spell and side, then tap a slot to place it. Numbered spells cast in order; the ✧ Quick spell can be cast on any turn. Place at least 2 spells. The highlighted face is the one you will use. Unplaced cards stay in hand. Forgotten spells must be prepared before casting.</p>
+ return <section className="phase-panel preparation-panel"><span className="eyebrow">Plan your sequence</span><h2>Prepare 2–4 spells</h2><p>Tap a dashed light or dark face to choose the spell and side, then tap a slot to place it. Numbered spells cast in order; the ✧ Quick spell can be cast on any turn. Place at least 2 spells. The highlighted face is the one you will use. Unplaced cards stay in hand.</p>
   <div className="preparation-toolbar">
    <div className="preparation-order" role="group" aria-label="Prepared spell slots">{slotKeys.map((slot,index)=>{
     const card=me.hand.find(card=>card.id===placed[slot]);
@@ -231,7 +231,7 @@ function App() {
  const [overlay,setOverlay]=useState<GameState['phase']|null>(null),[moonOverlay,setMoonOverlay]=useState<2|3|null>(null),[toast,setToast]=useState('');
  const [selectedSlot,setSelectedSlot]=useState<Slot|null>(null),[selectedRoom,setSelectedRoom]=useState<string|null>(null);
  const [selectedModelId,setSelectedModelId]=useState('');
- const [dummy,setDummy]=useState(false),[exitCardId,setExitCardId]=useState(''),[momentum,setMomentum]=useState(false);
+ const [dummy,setDummy]=useState(false),[exitCardId,setExitCardId]=useState(''),[momentumConfirm,setMomentumConfirm]=useState(''),[spellChoice,setSpellChoice]=useState(''),[roomInfoShown,setRoomInfoShown]=useState(true),[roomInfoKey,setRoomInfoKey]=useState(0);
  const [retinueVisible,setRetinueVisible]=useState<Record<string,boolean>>({});
  const [controlTab,setControlTab]=useState<ControlTab>('phase');
  const [chronicleOpen,setChronicleOpen]=useState(false),[downloadingLog,setDownloadingLog]=useState(false);
@@ -355,11 +355,12 @@ function App() {
   else if(phase==='ACTION')setControlTab('phase');
  },[phase,ownEvocationActive]);
  useEffect(()=>{
-  setSelectedSlot(null);setMomentum(false);
+  setSelectedSlot(null);
   if(phase!=='ACTION'){setToast('');return;}
   setToast(myActivation?(exploring?`Explore: ${exploring} adjacent step${exploring===1?'':'s'} remaining.`:physicalKind?'Resolve your physical action effects, or skip those remaining.':'Your turn · Choose an action: physical, spell, or Momentum.'):'Turn handed to the next mage.');
  },[phase,myActivation,actionsUsed,exploring,activeEvocationId,physicalKind]);
  useEffect(()=>{if(!toast)return;const t=window.setTimeout(()=>setToast(''),3200);return()=>window.clearTimeout(t);},[toast]);
+ useEffect(()=>{setRoomInfoShown(true);const t=window.setTimeout(()=>setRoomInfoShown(false),3000);return()=>window.clearTimeout(t);},[selectedRoom,roomInfoKey]);
  const dismissToasts=()=>{setToast('');setMomentToast('');momentQueue.current=[];momentBusy.current=false;};
  // Tell the server our AI pacing preferences (per room; last writer wins).
  useEffect(()=>{localStorage.setItem('slowAi',slowAi?'1':'0');if(playerId&&wsRef.current?.readyState===WebSocket.OPEN)wsRef.current.send(JSON.stringify({type:'SET_AI_SPEED',slow:slowAi}));},[slowAi,playerId]);
@@ -389,7 +390,7 @@ function App() {
     requestRef.current=requestId;setPending(true);setPickingEmerald(false);
     if(action.type==='PERFORM_MOVEMENT'||action.type==='ACTIVATE_EVOCATION'||action.type==='DISCARD_EXIT')setQuickControls(false);
     if(action.type==='UNDO_ACTION'||action.type==='REDO_ACTION') {
-     setSelectedSlot(null);setSelectedRoom(null);setSelectedModelId('');setDummy(false);setExitCardId('');setMomentum(false);setEffectTargetId('');setHistoryRevision(n=>n+1);
+     setSelectedSlot(null);setSelectedRoom(null);setSelectedModelId('');setDummy(false);setExitCardId('');setEffectTargetId('');setHistoryRevision(n=>n+1);
     }
     setError('');wsRef.current.send(JSON.stringify({action,requestId}));
  };
@@ -450,9 +451,9 @@ function App() {
  const cellExitRequired=mustLeaveCell(game,me);
  const exitCards=getDiscardMoveCards(me,active?.playerId===me.id?active:null);
  const readyExitCard=!!exitCardId&&exitCards.some(card=>card.id===exitCardId);
- const momentumUsable=myTurn&&!active?.physicalAction&&!active?.exploring&&!active?.forge&&!active?.discardedExit&&exitCards.length>0&&(active?.actionsUsed??2)<2;
+ const momentumUsable=myTurn&&!pending&&!active?.physicalAction&&!active?.exploring&&!active?.forge&&exitCards.length>0&&(active?.actionsUsed??2)<2;
  // Momentum mode ends as soon as it can no longer be used (discard resolved, action spent, turn over).
- const momentumOn=momentum&&momentumUsable;
+ const momentumOn=!!exitCardId&&momentumUsable;
  const endTurnDisabled=pending||cellExitRequired||!!active?.physicalAction||!!active?.exploring||!!active?.forge||(turnActionsUsed<1&&!active?.spellsCast&&!active?.discardedExit);
  const openQuickControls=(tab:ControlTab)=>{
   quickOpener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
@@ -529,35 +530,44 @@ function App() {
       </div>
       {dummy&&<p className="hint dummy-target-help">Select any non-starting room in spell range, occupied or empty. Infinite range ignores line of sight. Only printed room instability resolves. Damage, healing, conversion and model-bound effects are ignored. The spell still costs its card and 1 turn action.</p>}
      </>:null;
- const dockedModes=!quickControls&&game.phase==='ACTION'?targetModes:null;
+ const selectedCardId=selectedSlot?me.prepared[selectedSlot]?.card.id:undefined;
+ const dockedModes=!quickControls&&game.phase==='ACTION'&&targetModes?<>{targetModes}</>:null;
+const toggleMomentumCard=(cardId:string)=>{setExitCardId(old=>old===cardId?'':cardId);setSelectedSlot(null);setSelectedRoom(null);setSelectedModelId('');setDummy(false);if(cardId!==exitCardId){if(quickControls)closeQuickControls();setToast('Choose an adjacent highlighted room to move there.');}};
+const momentumCandidate=momentumUsable?exitCards.find(e=>e.id===momentumConfirm):undefined;
+const momentumPopup=momentumCandidate?createPortal(<div className="tray-popup momentum-popup" role="dialog" aria-label="Confirm Momentum"><strong>Momentum</strong><p>Discard {momentumCandidate.name} to move 1 space. Costs 1 turn action and no physical token.</p><div className="button-row"><button type="button" className="primary" onClick={()=>{toggleMomentumCard(momentumCandidate.id);setMomentumConfirm('');}}>Confirm Momentum</button><button type="button" onClick={()=>setMomentumConfirm('')}>Cancel</button></div></div>,document.body):null;
+const choiceCard=spellChoice&&spellChoice===selectedCardId?exitCards.find(e=>e.id===spellChoice):undefined;
+const spellChoicePopup=choiceCard?createPortal(<div className="tray-popup spell-choice-popup" role="dialog" aria-label={activatingSpell?'Activate or Momentum':'Cast or Momentum'}><strong>{choiceCard.name}</strong><p>{activatingSpell?'Activate this spell face down, or discard it to move 1 space.':'Cast this spell, or discard it to move 1 space.'}</p><div className="button-row">{activatingSpell?<button type="button" className="primary" disabled={pending||!myTurn||turnActionsRemaining===0} onClick={()=>{setSpellChoice('');cast();}}>Activate</button>:<button type="button" className="primary" onClick={()=>setSpellChoice('')}>Cast</button>}<button type="button" onClick={()=>{setSpellChoice('');toggleMomentumCard(choiceCard.id);}}>Momentum</button><button type="button" onClick={()=>{setSpellChoice('');setSelectedSlot(null);setSelectedRoom(null);}}>Cancel</button></div></div>,document.body):null;
+const renderPrepared=(key:Slot,i:number)=>{const c=me.prepared[key];if(!c)return null;const cardId=c.card.id;const momentumCard=momentumUsable&&exitCards.some(e=>e.id===cardId);const orderLocked=!sandbox&&key!=='rapid'&&(key!==nextSlot||!!active?.sequencedSpellUsed);const castBlocked=pending||!myTurn||turnActionsRemaining===0||inStart||!!active?.physicalAction||!!active?.exploring||!!active?.forge||c.used;return <SpellCard key={key} card={c.card} half side={c.side??'LIGHT'} used={c.used} label={key==='rapid'?'✧ Quick':`Spell ${i+1}`} selected={momentumOn?cardId===exitCardId:key===selectedSlot} dimmed={(orderLocked||inStart)&&!momentumOn} disabled={momentumCard?false:momentumOn||castBlocked||orderLocked} onClick={momentumCard&&momentumOn?()=>toggleMomentumCard(cardId):momentumCard&&(orderLocked||inStart)?()=>setMomentumConfirm(cardId):()=>{const face=getSpellForSide(game,me,c.card,c.side);const hidden=['TRAP','PROTECTION'].includes(getSpellType(face));setSpellChoice(selectedSlot!==key&&momentumCard&&!castBlocked&&!orderLocked?cardId:'');setSelectedSlot(old=>old===key?null:key);setSelectedRoom(!hidden&&selectedSlot!==key&&face.target==='SELF'?game.board.rooms.find(r=>r.tiles.some(h=>hexKey(h)===hexKey(me.wizard.position)))?.id??null:null);setSelectedModelId('');setDummy(false);setExitCardId('');if(quickControls)closeQuickControls();setToast(hidden?'Confirm activation. No room or target is chosen.':face.target==='SELF'?'Your mage is selected. Confirm the spell to cast on yourself.':'Choose a highlighted room, then an eligible target.');}}/>;};
+ const panelOwnsGrid=game.phase==='ACTION'&&game.currentPlayerId===me.id&&!game.evocationActivation;
+ const quickCard=renderPrepared('rapid',slotKeys.indexOf('rapid'));
+ const numberedCards=slotKeys.filter(k=>k!=='rapid').map(k=>renderPrepared(k,slotKeys.indexOf(k)));
  const castControls=<>
-    {game.phase==='ACTION'&&<section className="phase-panel cast-panel"><div className="section-heading"><div><span className="eyebrow">Your prepared grimoire · 1 action per cast</span><h2>{game.evocationActivation?.playerId===me.id?'Finish your evocation activation':myTurn?'Cast a prepared spell':'Watch the other mage’s turn'}</h2></div><span className="badge">{myTurn?sandbox?'∞ turn actions':`${turnActionsRemaining} turn actions left`:me.passed?'Passed':'Waiting'}</span></div>
+    {game.phase==='ACTION'&&<section className="phase-panel cast-panel"><div className="section-heading"><div><h2></h2></div>{!myTurn&&<span className="badge">{me.passed?'Passed':'Waiting'}</span>}</div>
     {inStart&&<div className="notice">Leave your starting room with Explore or Momentum (discarding any unused prepared spell) before casting or attacking.</div>}
-    {myTurn&&active?.physicalAction&&<div className="notice">Finish or skip your {active.physicalAction.kind==='EXPLORE'?'Explore':'Attack'} effects before casting spells.</div>}
-      <div className="cards prepared">{slotKeys.map((key,i)=>{const c=me.prepared[key];return c&&<SpellCard key={key} card={c.card} half side={c.side??'LIGHT'} used={c.used} label={key==='rapid'?'✧ Quick':`Spell ${i+1}`} selected={momentumOn?c.card.id===exitCardId:key===selectedSlot} disabled={momentumOn?!exitCards.some(e=>e.id===c.card.id):pending||!myTurn||turnActionsRemaining===0||inStart||!!active?.physicalAction||!!active?.exploring||!!active?.forge||c.used||(!sandbox&&key!=='rapid'&&(key!==nextSlot||!!active?.sequencedSpellUsed))} onClick={momentumOn?()=>{setExitCardId(old=>old===c.card.id?'':c.card.id);setSelectedSlot(null);setSelectedRoom(null);setSelectedModelId('');setDummy(false);if(c.card.id!==exitCardId){if(quickControls)closeQuickControls();setToast('Choose an adjacent highlighted room to move there.');}}:()=>{const face=getSpellForSide(game,me,c.card,c.side);const hidden=['TRAP','PROTECTION'].includes(getSpellType(face));setSelectedSlot(old=>old===key?null:key);setSelectedRoom(!hidden&&selectedSlot!==key&&face.target==='SELF'?game.board.rooms.find(r=>r.tiles.some(h=>hexKey(h)===hexKey(me.wizard.position)))?.id??null:null);setSelectedModelId('');setDummy(false);setExitCardId('');if(quickControls)closeQuickControls();setToast(hidden?'Confirm activation. No room or target is chosen.':face.target==='SELF'?'Your mage is selected. Confirm the spell to cast on yourself.':'Choose a highlighted room, then an eligible target.');}}/>;})}</div>
+      {panelOwnsGrid?<PhysicalActionsPanel key={historyRevision} game={game} me={me} enabled={enabled} pending={pending} exitCardId={exitCardId} setExitCardId={setExitCardId} effectTargetId={effectTargetId} setEffectTargetId={setEffectTargetId} beginRoomPick={beginRoomPick} openEvocations={()=>setControlTab('evocations')} clearSpell={()=>{setSelectedSlot(null);setSelectedRoom(null);setSelectedModelId('');setDummy(false);}} quickCard={quickCard} preparedCards={numberedCards} send={send}/>:<div className="cards prepared">{slotKeys.map(renderPrepared)}</div>}
     {spell&&<>
-    <p className="hint">1 turn action per spell; no physical token. One numbered spell per turn. Finite range follows a straight hex line; infinite range ignores line of sight.</p>
-    {activatingSpell&&<p className="notice">Activate face down without choosing a room or target. Only the spell type is public. You may reveal when its condition occurs, or keep it hidden. Unrevealed cards return to hand at Cleanup.</p>}
-    {spell.ongoing&&!dummy&&<p className="notice">Ongoing: persists after mage defeat, follows the bound mage after respawn, and reacts automatically until Cleanup discards it.</p>}
-    {!activatingSpell&&<p className="spell-target-help hint">{getAllMoments(spell).some(m=>m.effect==='BLACK_ROSE_CONVERT'&&m.scope==='CASTER')?`Choose a room within range ${spell.range}. First damage enemy models there, never your mage or friendly evocations. Then convert your mage’s last damage cubes received from other mages to BR black, returning those cubes without changing wounds. Finally resolve the printed Pain moment.`:<>Target: {SPELL_TARGET_DESCRIPTIONS[spell.target]}. Only Self spells can select your mage. Support can select friendly evocations. Damage never harms your mage or your evocations. Heal removes wounds from each selected model. Convert replaces other-colored {spell.target==='ROOM'?'instability cubes in the room':'damage cubes on an enemy model'} with your available cubes; it does not add damage or instability. Ordinary damage conversion is ignored on your own mage and evocations; other spell effects still resolve.</>}</p>}
-     {quickControls&&targetModes}
+    {activatingSpell}
+    {spell.ongoing&&!dummy}
+     {quickControls&&<>{targetModes}</>}
     </>}
     </section>}
  </>;
- const spellControls=<>
-    <ActiveSpellsPanel game={game} viewerId={me.id} send={send} disabled={!enabled||pending}/>
- </>;
+   // During your action, the spell and action tray sits below the map instead of inside the floating Phase panel.
+   const spellTray=panelOwnsGrid?<section className="spell-tray" aria-label="Spells and physical actions">{castControls}</section>:null;
+   const questsOpen=quickControls&&controlTab==='quests';
+   const trayHidden=panelOwnsGrid&&(!!active?.physicalAction||!!spell&&!!activatingSpell||!!choiceCard||questsOpen);
    const phaseOverlayText=`Round ${game.round} · ${phaseInfo[game.phase][1]} · ${phaseInfo[game.phase][2]}`;
-   return <div className="app">
+   return <div className={`app${panelOwnsGrid?' has-spell-tray':''}${trayHidden?' tray-hidden':''}`}>
   <div className="top-hud">
   <div className="top-hud-bar"><div className="phase-string-overlay" role="status" aria-live="polite">{phaseOverlayText}</div></div>
+  {momentumOn&&<div className="notice top-hud-notice momentum-help" role="status"><b>Momentum</b><button type="button" onClick={()=>setExitCardId('')}>Cancel Momentum</button></div>}
   {error&&<div className="error notice top-hud-notice" role="alert">{error}</div>}
   {paused&&<div className="notice top-hud-notice">Game paused. Waiting for the disconnected mage to rejoin room <b>{roomId}</b>.</div>}
   {actingPlayer&&<div className="turn-banner" style={mageStyle(actingPlayer.id)}><span className="acting-mage-icon" aria-hidden="true">{emoji[actingPlayer.id]}</span><div className="turn-banner-text" role="status" aria-live="polite"><span className="eyebrow">{actingPlayer.id===me.id?'Your turn':'Mage acting'}</span><strong>{actingPlayer.name}</strong><small>{game.evocationActivation?'Controlling an evocation':game.phase==='EVOCATION'?'Choosing an evocation':'Taking an Action turn'}</small></div>
   {(showHistory||myTurn)&&<div className="turn-banner-controls">
     {myTurn&&active?.forge&&<ForgeBannerActions game={game} me={me} pending={pending} send={send}/>}
     {myTurn&&active?.physicalAction&&!active.forge&&<PhysicalBannerActions game={game} me={me} pending={pending} effectTargetId={effectTargetId} beginRoomPick={beginRoomPick} send={send}/>}
-    {showHistory&&<div className="turn-history" role="group" aria-label="Action history"><button type="button" aria-label="Undo action" title={game.history?.undoLabel?`Undo: ${game.history.undoLabel}`:undefined} disabled={!enabled||pending||!game.history?.canUndo} onClick={()=>send({type:'UNDO_ACTION',playerId:me.id})}><span aria-hidden="true">↶ </span>Undo</button><button type="button" aria-label="Redo action" title={game.history?.redoLabel?`Redo: ${game.history.redoLabel}`:undefined} disabled={!enabled||pending||!game.history?.canRedo} onClick={()=>send({type:'REDO_ACTION',playerId:me.id})}>Redo<span aria-hidden="true"> ↷</span></button></div>}
+    {showHistory&&<div className="turn-history" role="group" aria-label="Action history"><button type="button" aria-label="Undo action" title={game.history?.undoLabel?`Undo: ${game.history.undoLabel}`:undefined} disabled={!enabled||pending||!game.history?.canUndo} onClick={()=>{setHistoryRevision(n=>n+1);send({type:'UNDO_ACTION',playerId:me.id});}}><span aria-hidden="true">↶ </span>Undo</button><button type="button" aria-label="Redo action" title={game.history?.redoLabel?`Redo: ${game.history.redoLabel}`:undefined} disabled={!enabled||pending||!game.history?.canRedo} onClick={()=>send({type:'REDO_ACTION',playerId:me.id})}>Redo<span aria-hidden="true"> ↷</span></button></div>}
     {myTurn&&cellExitRequired&&<small className="cell-exit-reminder" role="status">Use your last action to leave the cell.</small>}
     {myTurn&&!sandbox&&<button type="button" className="primary end-turn" disabled={endTurnDisabled} onClick={()=>{setExitCardId('');send({type:'END_ACTIVATION',playerId:me.id});}}>End turn <span className="turn-action-count">({turnActionsUsed}/{turnActionLimit(game)})</span></button>}
    </div>}
@@ -574,7 +584,7 @@ function App() {
   <SoulTithePrompt game={game} viewerId={me.id} connected={connected&&!paused} pending={pending} send={send}/>
   <ReactiveSpellPrompt game={game} viewerId={me.id} connected={connected&&!paused} pending={pending} send={send}/>
   <ChoicePrompt game={game} viewerId={me.id} connected={connected&&!paused} pending={pending} send={send}/>
-  {spell&&activatingSpell&&!game.pendingDecision&&<ActivationConfirmation card={spell} disabled={pending||!myTurn||turnActionsRemaining===0} onConfirm={cast} onCancel={()=>{setSelectedSlot(null);setSelectedRoom(null);}}/>}
+  {spell&&activatingSpell&&!game.pendingDecision&&!choiceCard&&<ActivationConfirmation card={spell} disabled={pending||!myTurn||turnActionsRemaining===0} onConfirm={cast} onCancel={()=>{setSelectedSlot(null);setSelectedRoom(null);}}/>}
   <main>
    <div className="game-column">
     <ControlBanner selected={controlTab} floating={quickControls} onClose={closeQuickControls}
@@ -587,12 +597,12 @@ function App() {
     {game.phase==='CLEANUP'&&<section className="phase-panel"><span className="eyebrow">The end of the round</span><h2>❖ The lodge settles</h2><p>Full rooms have rebuilt, awarded contribution points and returned their cubes once. They accept no more instability; their double specials are now ready. Endgame follows Cleanup in round 3, or when any mage or the BR reaches 30 VP.</p>{isHost?<button className="primary" disabled={!enabled||pending} onClick={continuePhase}>Begin round {game.round+1} →</button>:<p className="waiting">Waiting for the creator to begin the next round…</p>}</section>}
     {game.phase==='GAME_OVER'&&<section className="phase-panel victory"><span className="eyebrow">The Rose has chosen</span><h2>♛ {game.winner?ownerName(game,game.winner):'The lodge'} wins</h2><p>{[...game.players.map(p=>`${p.name}: ${p.victoryPoints} VP`),`BR: ${game.blackRose.victoryPoints} VP`].join(' · ')}</p><p className="hint">{game.endgameScored?'Final majorities and first-player bonus included.':'Final scores are being resolved.'}</p><button onClick={()=>location.reload()}>Return to lobby</button></section>}
     {game.phase==='EVOCATION'&&<div className="control-waiting"><h2>{phaseInfo[game.phase][0]} {phaseInfo[game.phase][1]}</h2><p>{phaseInfo[game.phase][2]}</p><p className="hint">Use the dock below for Evocations, Quests and Events.</p></div>}
-    {game.phase==='ACTION'&&<>{game.currentPlayerId===me.id&&!game.evocationActivation?<PhysicalActionsPanel key={historyRevision} game={game} me={me} enabled={enabled} pending={pending} exitCardId={exitCardId} setExitCardId={setExitCardId} momentum={momentumOn} setMomentum={setMomentum} effectTargetId={effectTargetId} setEffectTargetId={setEffectTargetId} beginRoomPick={beginRoomPick} openEvocations={()=>setControlTab('evocations')} clearSpell={()=>{setSelectedSlot(null);setSelectedRoom(null);setSelectedModelId('');setDummy(false);}} send={send}/>:<div className="control-waiting"><h2>{phaseInfo[game.phase][0]} {phaseInfo[game.phase][1]}</h2><p>{game.evocationActivation?'An evocation is active. Open Evocations to continue.':`${game.players.find(p=>p.id===game.currentPlayerId)?.name??'Another mage'} is acting.`}</p></div>}{castControls}</>}
+    {game.phase==='ACTION'&&<>{!panelOwnsGrid&&<div className="control-waiting"><h2>{phaseInfo[game.phase][0]} {phaseInfo[game.phase][1]}</h2><p>{game.evocationActivation?'An evocation is active. Open Evocations to continue.':`${game.players.find(p=>p.id===game.currentPlayerId)?.name??'Another mage'} is acting.`}</p></div>}{panelOwnsGrid?null:castControls}</>}
+    <ActiveSpellsPanel game={game} viewerId={me.id} send={send} disabled={!enabled||pending}/>
     {sandbox&&<SandboxPanel game={game} me={me} pending={pending} send={send} setSelectedSlot={setSelectedSlot}/>}
     <div className="map-controls" role="group" aria-label="Map controls"><span className="eyebrow">Map</span><div className="board-tools"><ZoomControls zoom={boardZoom.zoom} onZoomIn={boardZoom.zoomIn} onZoomOut={boardZoom.zoomOut} onReset={boardZoom.resetZoom}/><label className="board-effect-switch"><input type="checkbox" checked={showRoomEffects} onChange={event=>setShowRoomEffects(event.target.checked)}/> Effects</label>{canSave&&!sandbox&&game.phase!=='LOBBY'&&game.phase!=='GAME_OVER'&&<button type="button" className="info-button" onClick={()=>wsRef.current?.send(JSON.stringify({type:'SAVE_SESSION'}))}>Save</button>}<button type="button" className="info-button" aria-pressed={slowAi} title="Pace AI turns so each move is shown as a toast" onClick={()=>setSlowAi(v=>!v)}>Slow AI: {slowAi?'on':'off'}</button><button type="button" className="info-button" aria-label="Lodge information" onClick={()=>setInfoPopup('lodge')}>ⓘ Info</button></div></div>
     <SiteFooter/>
     </>}
-    spells={spellControls}
      evocations={<>
       {game.phase==='EVOCATION'&&<section className="evocation-phase"><span className="eyebrow">After the mages act</span><h2>Evocation phase</h2><p>{game.currentPlayerId===me.id?'Choose an unused evocation from your retinue.':`${game.players.find(p=>p.id===game.currentPlayerId)?.name} is controlling their evocations.`} Each model activates once. Move and attack in either order, or use only one; attacks target an enemy in the same room. Active controls are in the top banner.</p></section>}
       <EvocationsPanel game={game} playerId={me.id} viewerId={me.id} enabled={enabled} pending={pending} send={send}/>
@@ -604,6 +614,9 @@ function App() {
     events={<EventBoard game={game}/>} 
     mages={<MageRoster game={game} viewerId={me.id} actingPlayerId={actingPlayer?.id} onViewRetinue={viewRetinue}/>}
     />
+    {spellTray}
+    {momentumPopup}
+    {spellChoicePopup}
     <section className="board-panel board-background">
       {game.phase!=='LOBBY'&&<MageHud game={game} players={mapPlayerOrder} actingPlayerId={actingPlayer?.id} onDetails={()=>openQuickControls('mages')}/>}
       {playedCards[0]&&<aside className="map-played-card" role="status" aria-label={`Card played by ${ownerName(game,playedCards[0].entry.ownerId)}`}><span className="eyebrow">Played by {ownerName(game,playedCards[0].entry.ownerId)}</span><SpellCard card={playedCards[0].entry.card} half side={playedCards[0].entry.side??'LIGHT'} label={playedCards[0].entry.role==='TRIGGERED'?'Revealed card':'Card played'} disabled/></aside>}
@@ -615,7 +628,7 @@ function App() {
       const contributions=Object.entries(r.cubesByPlayer).filter(([,n])=>n>0);
       const segments=cubeSegments(r.cubesByPlayer,r.instability,r.instabilityLimit);
       const evocationReachable=!!movingEvocation&&(game.evocationActivation?.movesRemaining??0)>0&&hexDistance(h,movingEvocation.position)===1&&!r.startingFor;
-      const mageReachable=myTurn&&(!!active?.exploring||readyExitCard&&turnActionsRemaining>0&&!active?.physicalAction&&!active?.discardedExit)&&hexDistance(h,me.wizard.position)===1&&!r.startingFor;
+      const mageReachable=myTurn&&(!!active?.exploring||readyExitCard&&turnActionsRemaining>0&&!active?.physicalAction)&&hexDistance(h,me.wizard.position)===1&&!r.startingFor;
       // A Forge move names the exact adjacent tile, which matters for rooms of several hexes.
       const forgeMoving=myTurn&&active?.forge?.steps[active.forge.index]==='move';
       const forgeTile=forgeMoving&&!r.startingFor?r.tiles.find(tile=>hexDistance(tile,me.wizard.position)===1):undefined;
@@ -624,10 +637,11 @@ function App() {
       const pickable=!!mapPick&&mapPick.rooms.has(r.id);
       const choose=()=>{
       if(pending)return;
+      setRoomInfoKey(n=>n+1);
       if(mapPick){if(pickable)mapPick.select(r.id);return;}
       if(myTurn&&active?.forge){if(forgeTile)send({type:'FORGE_MOVE',playerId:me.id,destination:forgeTile});else{setSelectedRoom(r.id);setSelectedModelId('');}return;}
       if(evocationReachable)send({type:'EVOCATION_STEP',playerId:me.id,destination:h});
-      else if(mageReachable&&exitCardId&&!active?.exploring){send({type:'DISCARD_EXIT',playerId:me.id,cardId:exitCardId,destination:h});setExitCardId('');setMomentum(false);}
+      else if(mageReachable&&exitCardId&&!active?.exploring){send({type:'DISCARD_EXIT',playerId:me.id,cardId:exitCardId,destination:h});setExitCardId('');}
       else if(reachable)send({type:'EXPLORE_STEP',playerId:me.id,destination:h});
       else {setSelectedRoom(r.id);setSelectedModelId('');}
       };
@@ -646,9 +660,9 @@ function App() {
       {!r.startingFor&&!r.reconstructed&&contributions.map(([id,n],i)=><g className="cube-owner" transform={`translate(${(i-(contributions.length-1)/2)*5},26)`} key={id}><title>{ownerName(game,id)}: {n} cubes</title><circle r={2.5} fill={ownerColor(id)}/><text y={1.3}>{n}</text></g>)}
       </g>;
      })}</svg></div>
-    {room&&(()=>{const detail=<div className={`room-detail${quickMode&&spell&&!quickControls?' quick-target':''}`}><strong>{room.name} {room.reconstructed?'· Rebuilt':''}</strong><span>{room.startingFor?'Protected starting room · Exit only; no voluntary reentry':room.reconstructed?`Rebuilt · ${roomStatus(room)} · no further cube placement`:`${room.color??'Central'} · ${room.instability}/${room.instabilityLimit} instability · Rewards ${room.rewards.join(' / ')} VP${room.instability>=room.instabilityLimit?' · Full: locked to new cubes; rebuilds at Cleanup, then unlocks its rebuilt effect.':''}`}</span>
+    {room&&(()=>{const detail=<div className={`room-detail${quickMode&&spell&&!quickControls?' quick-target':''}`}><div className={`room-info${roomInfoShown?'':' is-hidden'}`}><strong>{room.name} {room.reconstructed?'· Rebuilt':''}</strong><span>{room.startingFor?'Protected starting room · Exit only; no voluntary reentry':room.reconstructed?`Rebuilt · ${roomStatus(room)} · no further cube placement`:`${room.color??'Central'} · ${room.instability}/${room.instabilityLimit} instability · Rewards ${room.rewards.join(' / ')} VP${room.instability>=room.instabilityLimit?' · Full: locked to new cubes; rebuilds at Cleanup, then unlocks its rebuilt effect.':''}`}</span>
     {getRoomEffect(room)&&<span>{room.reconstructed?'Rebuilt effect':'Standard effect'}: {ROOM_EFFECT_LABELS[getRoomEffect(room)!]}{room.reconstructed?` · ${room.specialUsed?'Used this Action phase':'Ready · once per Action phase'}`:' · once within Explore or Attack, before or after its primary effect.'}</span>}
-    {!room.reconstructed&&<div className="contributions">{Object.entries(room.cubesByPlayer).filter(([,n])=>n>0).map(([id,n])=><span style={mageStyle(id)} key={id}>{emoji[id]??'✺'} {ownerName(game,id)}: {n}</span>)}</div>}
+    {!room.reconstructed&&<div className="contributions">{Object.entries(room.cubesByPlayer).filter(([,n])=>n>0).map(([id,n])=><span style={mageStyle(id)} key={id}>{emoji[id]??'✺'} {ownerName(game,id)}: {n}</span>)}</div>}</div>
     {dockedModes}
     {!activatingSpell&&spell&&spell.target!=='ROOM'&&spell.target!=='SELF'&&!dummy&&<label className="action-setting">Spell target model<select aria-label="Spell target model" value={selectedModelId} onChange={e=>setSelectedModelId(e.target.value)}><option value="">First eligible model in this room</option>{spellModelsInRoom(room).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
     {!activatingSpell&&spell?.target==='SELF'&&<p className="hint">This spell targets only your mage.</p>}
@@ -661,7 +675,7 @@ function App() {
   {infoPopup==='reference'&&<InfoPopup id="quick-reference" title="Quick reference" onClose={()=>setInfoPopup(null)}><QuickReference game={game} me={me}/></InfoPopup>}
   {infoPopup==='lodge'&&<InfoPopup id="lodge-info" title="Lodge information" onClose={()=>setInfoPopup(null)}><p className="board-help">Select a chamber to inspect it or confirm a spell target. Scroll the board on smaller screens. Protected starting cells allow exits only. Segmented badges show instability / capacity by mage color; light gray is BR. Full rooms rebuild at Cleanup. Rebuilt rooms show READY / USED and use their listed rebuilt effect instead of their standard effect. Numbered circles are owner-colored evocations. Target models show shield, trap and ✧ ongoing-effect icons. Your hidden bindings are visible only to you; ongoing effects are public. Repeated effects show counts on mage and evocation cards.</p><div className="room-legend">{ROOM_COLORS.map(color=><span data-color={color} key={color}><i/>{color} · {game.board.rooms.filter(room=>room.color===color).length}</span>)}</div><div className="mage-legend" aria-label="Mage colors">{game.players.map(p=><span style={mageStyle(p.id)} data-player-id={p.id} key={p.id}><i aria-hidden="true"/>{emoji[p.id]} {p.name} · {MAGE_COLOR_NAMES[p.id]}</span>)}<span className="neutral-owner"><i aria-hidden="true"/>✺ BR · neutral</span></div><dl className="room-effect-reference">{ROOM_COLORS.map(color=><React.Fragment key={color}><dt>{color}</dt><dd>{ROOM_EFFECT_LABELS[game.board.rooms.find(room=>room.color===color)?.effect??'BR_STANDARD']}</dd></React.Fragment>)}</dl><p>The BR room costs 3 cards to draw a Forgotten spell and places a neutral cube. A full room rebuilds at Cleanup and then uses its distinct rebuilt effect once per Action phase.</p></InfoPopup>}
   </main>
-  <QuickAccess selected={controlTab} expanded={quickControls} chronicleOpen={chronicleOpen} phaseIcon={phaseInfo[game.phase][0]} phaseDue={game.phase!=='ACTION'&&game.phase!=='EVOCATION'||myTurn} readyQuests={[me.quest,...me.additionalQuests].filter(quest=>quest?.completed&&!quest.claimed).length} questIds={[me.quest,...me.additionalQuests].flatMap(quest=>quest?[quest.id]:[])} evocationDue={evocationDue} onSelect={toggleQuickControls} onChronicle={()=>setChronicleOpen(true)}/>
+  <QuickAccess selected={controlTab} expanded={quickControls} chronicleOpen={chronicleOpen} phaseIcon={phaseInfo[game.phase][0]} phaseDue={game.phase!=='ACTION'&&game.phase!=='EVOCATION'} readyQuests={[me.quest,...me.additionalQuests].filter(quest=>quest?.completed&&!quest.claimed).length} questIds={[me.quest,...me.additionalQuests].flatMap(quest=>quest?[quest.id]:[])} evocationDue={evocationDue} onSelect={toggleQuickControls} onChronicle={()=>setChronicleOpen(true)}/>
  </div>;
 }
 

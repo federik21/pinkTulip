@@ -2890,7 +2890,7 @@ export function mustLeaveCell(s:GameState,p:Player):boolean {
  if(a.mustExitCell)return true;
  if(turnActionLimit(s)-a.actionsUsed!==1)return false;
  const destination=hasExitDestination(s,p);
- const discard=!a.discardedExit&&getDiscardMoveCards(p,a).length>0;
+ const discard=getDiscardMoveCards(p,a).length>0;
  return destination&&((p.actionTokens>0&&getMageMovement(p)>0)||discard);
 }
 
@@ -2900,7 +2900,7 @@ export function canPlayerAct(s: GameState, p: Player): boolean {
  if(p.passed)return false;
  if((a?.actionsUsed??0)>=turnActionLimit(s))return false;
  if(p.actionTokens>0)return true;
- if(!a?.discardedExit&&getDiscardMoveCards(p,a).length>0&&hasExitDestination(s,p))return true;
+ if(getDiscardMoveCards(p,a).length>0&&hasExitDestination(s,p))return true;
  if(isInStartingRoom(s,p))return false;
  const spells=getReadyPreparedSlots(p,a).map(slot=>p.prepared[slot]);
  return spells.some(prepared=>{
@@ -4412,7 +4412,6 @@ function runAction(state: GameState, action: GameAction, answers: DecisionAnswer
   requireNoPendingPhysical(a);
   requireTurnAction(s,a);
   const leavingStart=isInStartingRoom(s,p);
-  assert(!a.discardedExit,'Already used a discard-to-move this turn');
   validateExitDestination(s,p,action.destination);
   const key=([...slots,'rapid'] as const).find(key=>p.prepared[key]&&!p.prepared[key]!.used&&p.prepared[key]!.card.id===action.cardId);
   assert(key,'Choose a prepared spell that has not been cast or activated');

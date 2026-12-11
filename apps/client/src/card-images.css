@@ -20,15 +20,18 @@
 .is-floating .prepared .spell.spell-image{min-height:0;padding:4px}
 .map-played-card .spell.spell-image{max-height:none;overflow:visible;padding:4px}
 .preparation-destination .card-image{width:min(100%,150px)}
+.cards.prepared .spell.spell-image{max-width:110px}
+.is-floating .prepared .spell.spell-image{flex:0 0 110px}
+.quest-reward-card{width:110px;margin:0 0 8px}
 /* One card view for the hand popup, discard/choose-a-card prompts and Study/Preparation card lists. */
-.card-view,.cards.card-view,.button-row.choice-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));gap:14px;align-items:start;justify-content:stretch;margin:16px 0}
-.mage-card-entry,.choice-card{display:flex;flex-direction:column;align-items:stretch;gap:6px;width:100%;max-width:316px;justify-self:center;padding:4px;border:1px solid #5b4156;border-radius:8px;background:#16121b}
+.card-view,.cards.card-view,.mage-card-grid,.button-row.choice-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,96px),1fr));gap:8px;align-items:start;justify-content:stretch;margin:16px 0}
+.mage-card-entry,.choice-card{display:flex;flex-direction:column;align-items:stretch;gap:6px;width:100%;max-width:110px;justify-self:center;padding:3px;border:1px solid #5b4156;border-radius:8px;background:#16121b}
 .choice-card{min-height:0;color:inherit;font-size:12px;text-align:center}
 .choice-card:hover:not(:disabled){border-color:var(--gold)}
 .choice-card .card-image{width:100%}
 .mage-card-entry[data-disclosed="false"]{padding:0;border:0;background:none;max-width:none}
 .mage-card-text{padding:10px;font-size:13px;text-align:left}
-.mage-discard-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr))}
+.mage-discard-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,96px),1fr))}
 .mage-discard-toggle{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;min-height:0;padding:8px 10px;text-align:left}
 .mage-discard-toggle small{font-size:10px;color:var(--muted)}
 .mage-card-button{min-height:0;padding:2px 8px;font-size:13px}

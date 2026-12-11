@@ -206,8 +206,8 @@ describe('Alchemy dark sides', () => {
   const s = fixture();
   s.players[0].prepared.rapid = { used: false, card: catalog(s, 'Fountain of the Three'), side: 'DARK' };
   expect(() => applyAction(s, { type: 'CAST_SPELL', playerId: 'p1', slot: 'rapid' })).toThrow();
-  s.players[0].actionTokens = 0; s.activation!.discardedExit = true;
-  for (const slot of ['slot1', 'slot2', 'slot3'] as const) s.players[0].prepared[slot] = null;
+  s.players[0].actionTokens = 0;
+  for (const slot of ['rapid', 'slot1', 'slot2', 'slot3'] as const) s.players[0].prepared[slot] = null;
   expect(canPlayerAct(s, s.players[0])).toBe(false);
  });
 

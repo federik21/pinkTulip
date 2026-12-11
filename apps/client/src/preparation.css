@@ -1,8 +1,6 @@
 .preparation-panel { min-width: 0; }
 .preparation-toolbar {
-  position: sticky;
-  top: 10px;
-  z-index: 40;
+  position: relative;
   margin: 20px 0;
   padding: 14px;
   border: 1px solid #6a5542;
@@ -61,7 +59,7 @@
 .preparation-toolbar .primary { min-width: 110px; }
 .preparation-panel .cards { scroll-margin-top: 230px; }
 @media (max-width: 720px) {
-  .preparation-toolbar { top: 6px; padding: 10px; }
+  .preparation-toolbar { padding: 10px; }
   .preparation-panel .preparation-order { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .preparation-destination { min-height: 76px; padding: 9px; gap: 4px; }
   .preparation-destination b, .preparation-destination span { font-size: 11px; }

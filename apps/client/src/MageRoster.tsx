@@ -25,7 +25,7 @@ function CardFace({card}:{card:Card}) {
 /** Own hand: every card fully visible. */
 function HandCards({cards}:{cards:Card[]}) {
  if(!cards.length)return <p className="hint">No cards in hand.</p>;
- return <div className="card-view mage-card-grid">{cards.map(card=><div className="mage-card-entry" key={card.id}><CardFace card={card}/></div>)}</div>;
+ return <div className="mage-card-grid">{cards.map(card=><div className="mage-card-entry" key={card.id}><CardFace card={card}/></div>)}</div>;
 }
 
 /** Public discard: compact names; click any one to disclose the full card. */
@@ -33,7 +33,7 @@ function DiscardCards({cards}:{cards:Card[]}) {
  const [open,setOpen]=useState<string[]>([]);
  if(!cards.length)return <p className="hint">The discard pile is empty.</p>;
  const toggle=(id:string)=>setOpen(old=>old.includes(id)?old.filter(value=>value!==id):[...old,id]);
- return <div className="card-view mage-card-grid mage-discard-grid">{cards.map(card=>{
+ return <div className="mage-card-grid mage-discard-grid">{cards.map(card=>{
   const shown=open.includes(card.id);
   return <div className="mage-card-entry" data-disclosed={shown?'true':'false'} key={card.id}>
    <button type="button" className="mage-discard-toggle" aria-expanded={shown} aria-label={`${shown?'Hide':'Disclose'} ${card.name}`} onClick={()=>toggle(card.id)}>{card.name}<small>{shown?'Hide':'Disclose'}</small></button>

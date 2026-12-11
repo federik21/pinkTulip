@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { GameAction, GameState, Player, ROOM_EFFECT_LABELS, CENTRAL_ROOM_DISCARD_COST, forgeAttackTargets, getCentralDiscardOptions, getDiscardMoveCards, getMageMovement, getRoomEffect, hexDistance, hexKey, isInStartingRoom, mustLeaveCell, roomEffectNeedsTarget } from '@brw/game-engine';
+import { createPortal } from 'react-dom';
+import { GameAction, GameState, PHYSICAL_TOKENS_PER_ROUND, Player, CENTRAL_ROOM_DISCARD_COST, forgeAttackTargets, getCentralDiscardOptions, getDiscardMoveCards, getMageMovement, getRoomEffect, hexDistance, hexKey, isInStartingRoom, mustLeaveCell, roomEffectNeedsTarget } from '@brw/game-engine';
 import { targetModels } from './EvocationsPanel';
 
 type Props = {
  game:GameState; me:Player; enabled:boolean; pending:boolean;
  exitCardId:string; setExitCardId:(id:string)=>void; clearSpell:()=>void;
- momentum:boolean; setMomentum:(on:boolean)=>void;
  effectTargetId:string; setEffectTargetId:(id:string)=>void;
  beginRoomPick:()=>void;
  openEvocations?:()=>void;
+ quickCard?:React.ReactNode; preparedCards?:React.ReactNode;
  send:(action:GameAction)=>void;
 };
 
@@ -56,53 +57,41 @@ export function PhysicalBannerActions({game,me,pending,effectTargetId,beginRoomP
  </div>;
 }
 
-export function PhysicalActionsPanel({game,me,enabled,pending,exitCardId,setExitCardId,momentum,setMomentum,clearSpell,effectTargetId,setEffectTargetId,beginRoomPick,openEvocations,send}:Props) {
- const [choosingTarget,setChoosingTarget]=useState(false);
+export function PhysicalActionsPanel({game,me,enabled,pending,exitCardId,setExitCardId,clearSpell,effectTargetId,setEffectTargetId,openEvocations,quickCard,preparedCards,send}:Props) {
+ const [menuOpen,setMenuOpen]=useState(false);
  const active=game.activation;
  const physical=active?.physicalAction;
  const myTurn=enabled&&game.currentPlayerId===me.id&&!game.evocationActivation;
- const {currentRoom,currentEffect,inStart,targets,roomAvailable,targetValid,activateRoom}=physicalContext(game,me,effectTargetId);
- useEffect(()=>{setEffectTargetId('');setChoosingTarget(false);},[currentRoom?.id,active?.actionsUsed,game.currentPlayerId,game.round]);
+ const {currentRoom,inStart}=physicalContext(game,me,effectTargetId);
+ useEffect(()=>{setEffectTargetId('');setMenuOpen(false);},[currentRoom?.id,active?.actionsUsed,game.currentPlayerId,game.round]);
+ const charges=Math.min(me.actionTokens,PHYSICAL_TOKENS_PER_ROUND);
  const canBegin=myTurn&&!pending&&!physical&&!active?.exploring&&(active?.actionsUsed??2)<2&&me.actionTokens>0;
  const exitCards=getDiscardMoveCards(me,active?.playerId===me.id?active:null);
  useEffect(()=>{if(exitCardId&&!exitCards.some(c=>c.id===exitCardId))setExitCardId('');},[exitCardId,exitCards.map(c=>c.id).join('|')]);
- const mustMove=!!active?.mustExitCell&&inStart;
  const begin=(kind:'EXPLORE'|'ATTACK')=>{
-  clearSpell();setExitCardId('');setMomentum(false);send({type:'BEGIN_PHYSICAL_ACTION',playerId:me.id,kind});
+ clearSpell();setExitCardId('');send({type:'BEGIN_PHYSICAL_ACTION',playerId:me.id,kind});
  };
- const momentumAvailable=myTurn&&!pending&&exitCards.length>0&&!active?.discardedExit&&(active?.actionsUsed??2)<2;
  const hasEvocations=game.evocations.some(e=>e.playerId===me.id);
  const evocationsAvailable=canBegin&&!inStart&&hasEvocations;
- const toggleMomentum=()=>{
-  clearSpell();
-  if(momentum||exitCardId){setExitCardId('');setMomentum(false);}else setMomentum(true);
- };
- return <section className="actions-panel"><span className="eyebrow">{myTurn?'Your turn':'Waiting'}</span><h2>{myTurn?(active?.forge?'Forge effect':physical?`${physical.kind==='EXPLORE'?'Explore':'Attack'} effects`:'Perform a Physical Action'):`${game.players.find(p=>p.id===game.currentPlayerId)?.name??'Other mage'} is acting`}</h2>
-  {myTurn&&active?.forge&&<><ForgeBannerActions game={game} me={me} pending={pending} send={send}/><p className="hint">The rebuilt Forge: move 1, move 1, attack (optional), move 1, move 1. Each step happens on the map before the next begins.</p></>}
+ const canOpenMenu=canBegin||evocationsAvailable;
+ const closeAnd=(fn:()=>void)=>()=>{setMenuOpen(false);fn();};
+ const actionOptions=[
+  <button key="explore" className="primary" disabled={!canBegin} onClick={closeAnd(()=>begin('EXPLORE'))}>Explore<small>1 token · movement + room effect</small></button>,
+  <button key="attack" disabled={!canBegin||inStart} onClick={closeAnd(()=>begin('ATTACK'))}>Attack<small>1 token · attack + room effect</small></button>,
+  <button key="evocations" type="button" className="evocations-button" disabled={!evocationsAvailable} title={!hasEvocations?'You have no evocations':inStart?'Evocations cannot be activated from your starting room':undefined} onClick={closeAnd(()=>openEvocations?.())}>Activate evocations<small>{!hasEvocations?'No evocation available':inStart?'Leave your starting room first':'1 token \u00b7 opens the Evocations tab'}</small></button>,
+ ];
+ return <div className="actions-panel">{myTurn&&active?.forge&&<><ForgeBannerActions game={game} me={me} pending={pending} send={send}/></>}
+  <div className="cards prepared action-grid">
+    {quickCard??<span className="action-slot-empty" aria-hidden="true"/>}
+    <button type="button" className={`action-token ${me.actionTokens>0?'available':'spent'}`} disabled={!canOpenMenu} aria-haspopup="menu" aria-expanded={menuOpen} aria-label={`Physical action, ${charges} of ${PHYSICAL_TOKENS_PER_ROUND} charges left`} onClick={()=>setMenuOpen(open=>!open)}>Physical action<small>{charges}/{PHYSICAL_TOKENS_PER_ROUND}</small></button>
+    {preparedCards}
+  </div>
   {myTurn&&!active?.forge&&<>
-    {mustLeaveCell(game,me)&&<p className="notice">Your last action must move your mage out of the cell. Explore or use Momentum to move; you cannot finish Explore without leaving.</p>}
-   {!physical?<>
-    <div className="action-choices"><button className="primary" disabled={!canBegin} onClick={()=>begin('EXPLORE')}>Explore<small>1 token · movement + room effect</small></button><button disabled={!canBegin||inStart} onClick={()=>begin('ATTACK')}>Attack<small>1 token · attack + room effect</small></button><button type="button" className={`momentum-button${momentum||exitCardId?' primary':''}`} aria-pressed={momentum||!!exitCardId} disabled={!momentumAvailable&&!(momentum||exitCardId)} title={exitCards.length?'Discard an unused prepared spell to move one space':'No unused prepared spells to discard'} onClick={toggleMomentum}>Momentum<small>{exitCardId?'Now pick an adjacent room':momentum?'Pick a prepared spell to discard':exitCards.length?'1 action · discard a spell to move 1':'No prepared spell to discard'}</small></button><button type="button" className="evocations-button" disabled={!evocationsAvailable} title={!hasEvocations?'You have no evocations':inStart?'Evocations cannot be activated from your starting room':undefined} onClick={()=>openEvocations?.()}>Activate evocations<small>{!hasEvocations?'No evocation available':inStart?'Leave your starting room first':'1 token \u00b7 opens the Evocations tab'}</small></button></div>
-    {(momentum||exitCardId)&&<div className="notice momentum-help" role="status"><b>{inStart?'Momentum · starting-room exit':'Momentum'}</b><p>{exitCardId?'Spell chosen. Select an adjacent room on the map to move there.':'Choose an unused prepared spell below to discard.'} Costs 1 turn action and no physical token. Once per turn; you cannot enter a starting room. Any numbered or Quick slot is eligible, even a later numbered spell or after casting a numbered spell this turn. Cards held in hand, already cast or activated spells, and Forgotten spells cannot be discarded.</p></div>}
-    {inStart&&!momentum&&!exitCardId&&<p className="hint">Starting rooms cannot be activated. Explore out, or use Momentum to move one space by discarding an unused prepared spell.</p>}
-   </>:<div className="physical-effects" data-physical-kind={physical.kind}>
-    <p>Choose either effect first, once each. Resolving effects costs no extra token. You may skip anything remaining.</p>
-    {physical.kind==='EXPLORE'?<>
-     <button className="primary" disabled={pending||physical.movementStarted||physical.mainEffectUsed} onClick={()=>send({type:'PERFORM_MOVEMENT',playerId:me.id})}>Perform {getMageMovement(me)} movements<small>{physical.mainEffectUsed?'Movement resolved':'Move one adjacent space at a time'}</small></button>
-    {!!active?.exploring&&<div className="notice movement-progress"><strong>{active.exploring} movement remaining</strong><p>Select a highlighted adjacent hex.</p><button disabled={pending||mustMove} onClick={()=>send({type:'END_EXPLORE',playerId:me.id})}>Finish movement early</button></div>}
-    </>:<>
-     <button className="primary" disabled={pending||physical.mainEffectUsed||targets.length===0} onClick={()=>setChoosingTarget(true)}>Inflict {me.wizard.attack} damage to a model at distance 0<small>{physical.mainEffectUsed?'Attack resolved':'Choose an enemy in your room'}</small></button>
-     {!physical.mainEffectUsed&&targets.length===0&&<p className="hint">No enemy model in this room. You can still activate the room or skip.</p>}
-     {choosingTarget&&!physical.mainEffectUsed&&<div className="attack-targets" role="group" aria-label="Attack target">{targets.map(t=><button key={t.id} disabled={pending} onClick={()=>{send({type:'INFLICT_ATTACK',playerId:me.id,targetId:t.id});setChoosingTarget(false);}}>Inflict {me.wizard.attack} damage on {t.name}</button>)}</div>}
-    </>}
-    <div className="physical-room-effect"><p className="hint">{currentEffect?`${ROOM_EFFECT_LABELS[currentEffect]}${currentRoom?.reconstructed?` · ${currentRoom.specialUsed?'Used this Action phase':'Rebuilt effect'}`:''}.`:'Starting rooms cannot be activated.'}</p>
-     {roomEffectNeedsTarget(currentEffect)&&!active?.roomEffectUsed&&!active?.exploring&&<p className="hint">Choose a non-starting target room within range 1 on the map, then confirm.</p>}
-     <button disabled={pending||!roomAvailable||!!active?.roomEffectUsed||!!active?.exploring||!targetValid} onClick={()=>roomEffectNeedsTarget(currentEffect)?beginRoomPick():send(activateRoom(me.id))}>Activate the room<small>{active?.roomEffectUsed?'Room effect resolved':active?.exploring?'Finish movement before activating':roomEffectNeedsTarget(currentEffect)?'Choose the target room on the map':'Once with this physical action'}</small></button>
-    </div>
-    <button className="skip-effects" disabled={pending||mustMove} onClick={()=>send({type:'SKIP_PHYSICAL_EFFECTS',playerId:me.id})}>Skip remaining effects</button>
-   </div>}
-    <p className="hint">2 actions total per turn: physical actions, prepared spell casts, and Momentum each count. Physical actions also spend one of your 2 physical tokens for the round. Finish or skip pending effects before ending your turn from the top banner. Held forgotten spells are saved for a later Preparation and do not keep your Action phase alive.</p>
+   {menuOpen&&canOpenMenu&&createPortal(<div className="tray-popup action-token-menu" role="menu" aria-label="Choose an action">
+    {actionOptions}
+    <button type="button" className="close-menu" onClick={()=>setMenuOpen(false)}>Close</button>
+   </div>,document.body)}
     {me.cubes.available===0&&<p className="notice">No cubes available: you cannot place room instability. Damage can still wound enemy models without placing a cube.</p>}
   </>}
- </section>;
+ </div>;
 }

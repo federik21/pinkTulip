@@ -1,9 +1,8 @@
 import React from 'react';
 
-export type ControlTab = 'phase' | 'spells' | 'evocations' | 'quests' | 'events' | 'mages';
+export type ControlTab = 'phase' | 'evocations' | 'quests' | 'events' | 'mages';
 const tabs: {id: ControlTab; label: string; dock: boolean}[] = [
  {id:'phase',label:'Phase',dock:true},
- {id:'spells',label:'Active spells',dock:true},
  {id:'evocations',label:'Evocations',dock:true},
  {id:'quests',label:'Quests',dock:true},
  {id:'events',label:'Events',dock:true},
@@ -13,7 +12,6 @@ const tabs: {id: ControlTab; label: string; dock: boolean}[] = [
 type Props = {
  selected: ControlTab;
  phase: React.ReactNode;
- spells: React.ReactNode;
  evocations: React.ReactNode;
  quests: React.ReactNode;
  events: React.ReactNode;
@@ -23,8 +21,8 @@ type Props = {
 };
 
 // Navigation lives in the bottom dock, so the dashboard only shows the selected panel plus a Close button.
-export function ControlBanner({selected,phase,spells,evocations,quests,events,mages,floating=false,onClose}: Props) {
- const panels:Record<ControlTab,React.ReactNode>={phase,spells,evocations,quests,events,mages};
+export function ControlBanner({selected,phase,evocations,quests,events,mages,floating=false,onClose}: Props) {
+ const panels:Record<ControlTab,React.ReactNode>={phase,evocations,quests,events,mages};
  const title=tabs.find(tab=>tab.id===selected)?.label??'Controls';
  // The tree stays mounted so panel state survives; it is only visible when opened from the bottom bar.
  return <div className="control-banner-slot" hidden={!floating}><section id="lodge-controls" className={`control-banner${floating?' is-floating':''}`} aria-label="Lodge controls" onKeyDown={event=>{if(floating&&event.key==='Escape'){event.preventDefault();onClose?.();}}}>
@@ -34,7 +32,7 @@ export function ControlBanner({selected,phase,spells,evocations,quests,events,ma
 }
 
 export function QuickAccess({selected,expanded,chronicleOpen,onSelect,onChronicle,readyQuests=0,questIds=[],evocationDue=false,phaseIcon='❖',phaseDue=false}:{selected:ControlTab;expanded:boolean;chronicleOpen:boolean;onSelect:(tab:ControlTab)=>void;onChronicle:()=>void;readyQuests?:number;questIds?:string[];evocationDue?:boolean;phaseIcon?:string;phaseDue?:boolean}) {
- const icons:Record<ControlTab,string>={phase:phaseIcon,spells:'✧',evocations:'☠',quests:'◇',events:'✺',mages:'☻'};
+ const icons:Record<ControlTab,string>={phase:phaseIcon,evocations:'☠',quests:'◇',events:'✺',mages:'☻'};
  const phaseWaiting=phaseDue&&!(expanded&&selected==='phase');
  // A quest id that was not held on the previous render is newly received; the mark clears once the Quests tab is opened.
  const previousQuestIds=React.useRef<string[]|null>(null);
