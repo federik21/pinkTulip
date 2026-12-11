@@ -70,6 +70,8 @@ function rewardMoment(moment:Moment):string {
   case 'STEAL_CROWN_OR_VP':return `Steal the first player token or ${moment.amount} VP`;
   case 'DEFEAT_TARGET':return 'Defeat the target';
   case 'DRAW_QUESTS_PER_NIGHTMARE':return 'Draw quests per Nightmare, discard one';
+  case 'REMOVE_NIGHTMARES':return `Remove up to ${moment.max} Nightmares`;
+  case 'ASSIGN_NIGHTMARE_PER_REMOVED':return 'Assign an Umbra per removed Nightmare';
   default:return `${{DAMAGE:'Damage',HEAL:'Heal',CONVERT:'Convert',BLACK_ROSE_CONVERT:'BR convert',INSTABILITY:'Instability',PAIN:'Pain'}[moment.effect]} ${moment.amount}`;
  }
 }

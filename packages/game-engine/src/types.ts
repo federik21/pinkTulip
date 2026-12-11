@@ -1,7 +1,7 @@
 export type PlayerId = string;
 export type RoomId = string;
 export type Phase = 'LOBBY' | 'SETUP' | 'BLACK_ROSE' | 'STUDY' | 'PREPARATION' | 'ACTION' | 'EVOCATION' | 'CLEANUP' | 'GAME_OVER';
-export type MageDraftId = 'tizio' | 'caio' | 'sempronio' | 'tiriki';
+export type MageDraftId = 'arianna' | 'baron-doria' | 'rikkart' | 'gramigna';
 export type Hex = { q: number; r: number };
 export type SpellTarget = 'SELF' | 'ROOM' | 'MAGE' | 'EVOCATION' | 'MODEL';
 export type SpellType = 'COMBAT' | 'CONTINGENCY' | 'TRAP' | 'PROTECTION';
@@ -40,7 +40,9 @@ export type AmountScale = { from: 'CASTER_BLACK_DAMAGE' | 'CASTER_DAMAGE' | 'TAR
 // it resolves only if the card's chosen model has been defeated or destroyed by then
 // (a defeat rescued by a reaction does not count). `area` redirects the moment to
 // every other mage within `range` of where the chosen model was. Both compose.
-export type MomentCondition = 'TARGET_DEFEATED' | 'UPGRADE_ASSIGNED' | 'EVOCATION_REMOVED' | 'TARGET_JINXED' | 'VP_LOST' | 'UPGRADE_DISCARDED' | 'TARGET_UPGRADED' | 'TARGET_HAS_3_NIGHTMARES' | 'PAIN_RESOLVED' | 'JINX_DISCARDED' | 'TARGET_IS_TOTEM';
+// CASTER_(NOT_)DEFEATED_BY_BR: whether the caster was defeated by the Black Rose during an earlier Pain of this effect.
+export type MomentCondition = 'TARGET_DEFEATED' | 'UPGRADE_ASSIGNED' | 'EVOCATION_REMOVED' | 'TARGET_JINXED' | 'VP_LOST' | 'UPGRADE_DISCARDED' | 'TARGET_UPGRADED' | 'TARGET_HAS_3_NIGHTMARES' | 'PAIN_RESOLVED' | 'JINX_DISCARDED' | 'TARGET_IS_TOTEM'
+ | 'TARGET_HAS_NO_NIGHTMARES' | 'CASTER_DEFEATED_BY_BR' | 'CASTER_NOT_DEFEATED_BY_BR' | 'QUEST_OR_JINX_DISCARDED';
 export type Moment = (
  | { effect: 'DAMAGE'; amount: number }
  | { effect: 'HEAL'; amount: number }
@@ -77,8 +79,8 @@ export type Moment = (
  | { effect: 'DISCARD_EVENT' }
  // The caster moves any Altar up to `distance` spaces.
  | { effect: 'MOVE_ALTAR'; distance: number }
- // EVENT_MODEL activates whatever the preceding EVENT_MODEL summon created.
- | { effect: 'ACTIVATE_EVOCATION'; kind: EvocationKind | 'EVENT_MODEL' }
+ // EVENT_MODEL activates whatever the preceding EVENT_MODEL summon created. `attackBonus` lasts for that activation.
+ | { effect: 'ACTIVATE_EVOCATION'; kind: EvocationKind | 'EVENT_MODEL'; attackBonus?: number }
  // Activates the chosen evocation under the caster's control (borrowed if it belongs to another mage).
  | { effect: 'ACTIVATE_TARGET' }
  // CHOICE: the evocation's owner picks any upgrade still in the supply.
@@ -111,7 +113,11 @@ export type Moment = (
  | { effect: 'DEFEAT_TARGET' }
  // Draw 1 quest per Nightmare in the game, then discard one of the quests just drawn.
  | { effect: 'DRAW_QUESTS_PER_NIGHTMARE' }
- | { effect: 'ACTIVATE_NIGHTMARES'; of: 'ASSIGNED' | 'TARGET' | 'ALL'; attackBonus?: number }
+ // `single`: the caster picks only one of those Nightmares to activate.
+ | { effect: 'ACTIVATE_NIGHTMARES'; of: 'ASSIGNED' | 'TARGET' | 'ALL'; attackBonus?: number; single?: boolean }
+ // The caster removes up to `max` Nightmares from the board, then assigns one Umbra to any mage per removed Nightmare.
+ | { effect: 'REMOVE_NIGHTMARES'; max: number }
+ | { effect: 'ASSIGN_NIGHTMARE_PER_REMOVED' }
  | { effect: 'REASSIGN_NIGHTMARES' }
  | { effect: 'STEAL_VP'; amount: number }
  | { effect: 'FIRST_PLAYER' }
@@ -182,7 +188,7 @@ export type TriggeredInstruction = Moment & { target: 'BOUND_MODEL' | 'BOUND_ROO
 // enhancement moments are added (before or after the printed ones) and may override the target.
 export type Enhancement = { requires: Element[]; moments?: Moment[]; position?: 'BEFORE' | 'AFTER'; target?: SpellTarget; range?: number; suppressReactions?: boolean; text: string };
 // Extra printed restrictions on the chosen model.
-export type TargetFilter = { own?: boolean; kind?: EvocationKind; archetype?: 'CONSTRUCT' | 'DEMON'; maxHealth?: number; sameRoom?: boolean };
+export type TargetFilter = { own?: boolean; kind?: EvocationKind; archetype?: 'CONSTRUCT' | 'DEMON' | 'UNDEAD'; maxHealth?: number; sameRoom?: boolean; upgraded?: boolean };
 // triggerText is optional display copy only; trigger conditions govern matching.
 // `effects` are resolved in order. An unstable card starts with a PLACE Effect ("place 1 instability in the
 // caster's current room") followed by its MAIN Effect, so quests and triggers that count Effects (not

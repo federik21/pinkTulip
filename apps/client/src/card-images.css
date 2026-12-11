@@ -46,3 +46,17 @@
 .card-zoom img.is-dark{transform:rotate(180deg)}
 
 @media (prefers-reduced-motion:reduce){.card-image img{transition:none}}
+/* Mage draft: stats recap and signature-spell preview per available mage. */
+.mage-draft-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px;margin-top:20px}
+.mage-draft-option{display:flex;flex-direction:column;gap:10px;background:#100e13;border:1px solid #3d303e;border-radius:8px;padding:14px}
+.mage-draft-option h3{margin:0;color:var(--gold)}
+.mage-draft-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:0}
+.mage-draft-stats>div{display:flex;flex-direction:column;align-items:center;gap:2px;background:#1c1721;border-radius:5px;padding:6px 2px;text-align:center}
+.mage-draft-stats dt{font-size:9px;line-height:1.2;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+.mage-draft-stats dd{margin:0;font-size:18px;font-weight:700;color:#eee5dc}
+.mage-draft-spell{display:flex;flex-direction:column;gap:6px}
+.mage-draft-spell strong{font-family:'Cormorant Garamond',Georgia,serif;font-size:20px;line-height:1.1}
+.mage-draft-spell .card-image{width:min(100%,180px);align-self:center}
+.mage-draft-spell p{margin:0;font-size:11px;line-height:1.5}
+.mage-draft-spell p b{color:#d1bf9d}
+.mage-draft-option>button{margin-top:auto}

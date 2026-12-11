@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
- applyAction, canStartGame, createGame, MAGE_DRAFT_POOL, MAGE_SPELL_COPIES, STARTING_SCHOOL_CARDS,
+ applyAction, canStartGame, createGame, getMageDefinition, MAGE_DRAFT_POOL, MAGE_SPELL_COPIES, STARTING_SCHOOL_CARDS,
 } from '../src';
 import type { GameAction, GameState, MageDraftId } from '../src';
 
@@ -45,7 +45,7 @@ describe('randomized school and mage setup',()=>{
    expect(s.setupStage).toBe('SCHOOL');
    s=draftSchool(s,'p1',s.library[1].id);
    expect(s.setupStage).toBe('MAGE');
-   expect(()=>draftMage(s,'p2','tizio')).toThrow('Wait for your turn to draft a mage');
+   expect(()=>draftMage(s,'p2','arianna')).toThrow('Wait for your turn to draft a mage');
   } finally { vi.restoreAllMocks(); }
  });
 
@@ -68,7 +68,9 @@ describe('randomized school and mage setup',()=>{
    expect(player.mageSpellSupply).toHaveLength(2);
    expect(player.personalDeck.filter(card=>card.id.startsWith(`mage-${player.mageId}-`)).length+
     player.discard.filter(card=>card.id.startsWith(`mage-${player.mageId}-`)).length).toBe(1);
-   expect(player.wizard).toMatchObject({health:10,attack:2,movement:2});
+   const mage=getMageDefinition(player.mageId)!;
+   expect(player.wizard).toMatchObject({health:mage.health,attack:mage.attack,movement:mage.movement});
+   expect(player).toMatchObject({cardLimit:mage.handSize,questLimit:mage.questLimit});
   }
   expect(new Set(s.players.map(player=>player.startingSchoolId)).size).toBe(3);
   expect(new Set(s.players.map(player=>player.mageId)).size).toBe(3);

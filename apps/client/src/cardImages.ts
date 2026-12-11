@@ -17,9 +17,9 @@ for (const [path, url] of Object.entries(larges)) {
 const keys = [...index.keys()];
 const cache = new Map<string, CardImage | null>();
 
-/** Mage personal spells and Forgotten (forbidden) spells keep their text rendering for now. */
+/** Forgotten (forbidden) spells keep their text rendering for now. */
 export function cardUsesImage(card: Card): boolean {
- return !card.powerful && !card.schoolId?.startsWith('mage-');
+ return !card.powerful;
 }
 
 export function getCardImage(card: Card): CardImage | undefined {

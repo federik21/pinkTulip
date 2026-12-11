@@ -1,5 +1,25 @@
 import React from 'react';
-import { GameAction, GameState, MageDraftId, MAGE_DRAFT_POOL, Player } from '@brw/game-engine';
+import { GameAction, GameState, getDarkSide, getMageSignatureSpell, getSpellType, MageDefinition, MageDraftId, MAGE_DRAFT_POOL, Player } from '@brw/game-engine';
+import { CardImage } from './CardImage';
+import { SPELL_TYPE_LABELS } from './presentation';
+
+function MageDraftOption({mage,disabled,onDraft}:{mage:MageDefinition;disabled:boolean;onDraft:()=>void}) {
+ const spell=getMageSignatureSpell(mage.id);
+ const dark=spell?getDarkSide(spell):undefined;
+ const stats:[string,number][]=[['Health',mage.health],['Hand size',mage.handSize],['Strength',mage.attack],['Move',mage.movement],['Quest limit',mage.questLimit]];
+ return <article className="mage-draft-option" data-mage-id={mage.id} aria-label={mage.name}>
+  <h3>{mage.name}</h3>
+  <dl className="mage-draft-stats" aria-label={`${mage.name} stats`}>{stats.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+  {spell&&<div className="mage-draft-spell">
+   <span className="eyebrow">Signature spell · {SPELL_TYPE_LABELS[getSpellType(spell)]}</span>
+   <strong>{spell.name}</strong>
+   <CardImage card={spell}/>
+   {spell.rulesText&&<p><b>Light:</b> {spell.rulesText}</p>}
+   {dark?.rulesText&&<p><b>Dark:</b> {dark.rulesText}</p>}
+  </div>}
+  <button type="button" className="primary" disabled={disabled} onClick={onDraft}>Draft {mage.name}</button>
+ </article>;
+}
 
 export function SetupPanel({game,me,connected,pending,send}:{game:GameState;me:Player;connected:boolean;pending:boolean;send:(action:GameAction)=>void}) {
  const order=game.setupOrder??[];
@@ -19,7 +39,7 @@ export function SetupPanel({game,me,connected,pending,send}:{game:GameState;me:P
    return <div className="seat" key={id}><div><strong>{index+1}. {player.name}</strong><small>{index===0?'Starting player':''}{room?` · ${room.name}`:''}</small><span className="seat-school">{player.startingSchoolId?schoolName(player.startingSchoolId):'School pending'}</span><span className="seat-school">{player.mageId?mageName(player.mageId):'Mage pending'}</span></div></div>;
   })}</div>
   {game.setupStage==='SCHOOL'?<div className="schools">{schools.map(deck=><button key={deck.id} disabled={!canDraft||deck.cards.length+deck.discard.length<6} onClick={()=>send({type:'DRAFT_SCHOOL',playerId:me.id,schoolId:deck.id})}><strong>{deck.name}</strong><small>{deck.cards.length} cards available · adds 6 random school cards</small></button>)}</div>:
-   <div className="schools">{mages.map(mage=><button key={mage.id} disabled={!canDraft} onClick={()=>send({type:'DRAFT_MAGE',playerId:me.id,mageId:mage.id})}><strong>{mage.name}</strong><small>Health 10 · Attack 2 · Movement 2 · {mage.name}'s signature spell</small></button>)}</div>}
+   <div className="mage-draft-options">{mages.map(mage=><MageDraftOption key={mage.id} mage={mage} disabled={!canDraft} onDraft={()=>send({type:'DRAFT_MAGE',playerId:me.id,mageId:mage.id})}/>)}</div>}
   <p className="notice" role="status" aria-live="polite">{drafter?drafter.id===me.id?'It is your pick.':`Waiting for ${drafter.name} to draft.`:'Finishing setup.'}</p>
  </section>;
 }

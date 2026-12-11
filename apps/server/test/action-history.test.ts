@@ -270,7 +270,7 @@ describe('turn ownership, branching, validation and phase barriers', () => {
      action = { type, playerId:'p1', schoolId:game.library[0].id }; break;
     case 'DRAFT_MAGE':
      game.phase = 'SETUP'; game.setupStage = 'MAGE'; game.setupOrder = ['p2','p1'];
-     action = { type, playerId:'p1', mageId:'tizio' }; break;
+     action = { type, playerId:'p1', mageId:'arianna' }; break;
     case 'SET_ROOM_COUNT':
      game.phase = 'LOBBY'; action = { type, playerId:'p1', roomsPerColor:3 }; break;
     case 'SET_READY':

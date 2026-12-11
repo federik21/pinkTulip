@@ -15,6 +15,10 @@ function momentConditionText(when: Moment['when']) {
   case 'TARGET_JINXED':return 'If target has a jinx · ';
   case 'PAIN_RESOLVED':return 'If you suffer the Pain · ';
   case 'TARGET_IS_TOTEM':return 'If target is a Totem · ';
+  case 'TARGET_HAS_NO_NIGHTMARES':return 'If target has no Nightmares · ';
+  case 'CASTER_DEFEATED_BY_BR':return 'If you are defeated by BR · ';
+  case 'CASTER_NOT_DEFEATED_BY_BR':return 'Otherwise · ';
+  case 'QUEST_OR_JINX_DISCARDED':return 'If you discarded · ';
   default:return '';
  }
 }
@@ -55,7 +59,9 @@ function MomentChipBody({moment,target}:{moment:Moment;target:Card['target']}) {
   case 'BLACK_ROSE_CONVERT':return <span className="convert-effect">✺ {prefix}BR convert {moment.amount}{moment.scope==='CASTER'?' · your mage · last damage from other mages':''}</span>;
   case 'SUMMON':return <span className="summon-effect">✧ {prefix}Summon {moment.kind==='CHOICE'?`an evocation of your choice${moment.maxHealth!==undefined?` (max ${moment.maxHealth} health)`:''}`:moment.kind==='EVENT_MODEL'?'the lost evocation again':moment.kind}</span>;
   case 'REMOVE_EVOCATION':return <span className="summon-effect">✕ {prefix}{moment.chosen?'Remove the target evocation':`May remove one of your ${moment.archetype==='UNDEAD'?'undead evocations':moment.archetype==='CONSTRUCT'?'constructs':'evocations'} in the target room`}</span>;
-  case 'ACTIVATE_EVOCATION':return <span className="summon-effect">↝ {prefix}It activates · move / attack in either order</span>;
+  case 'ACTIVATE_EVOCATION':return <span className="summon-effect">↝ {prefix}It activates{moment.attackBonus?` · +${moment.attackBonus} attack`:''} · move / attack in either order</span>;
+  case 'REMOVE_NIGHTMARES':return <span>☾ {prefix}Remove up to {moment.max} Nightmares</span>;
+  case 'ASSIGN_NIGHTMARE_PER_REMOVED':return <span>☾ {prefix}Assign an Umbra to any mage per removed Nightmare</span>;
   case 'LOSE_VP':return <span>★ {prefix}Lose {moment.amount} VP{moment.area?` · each other mage within range ${moment.area.range} of target`:''}</span>;
   case 'ATTACK_BONUS':return <span>⚔ {prefix}Next activation +{moment.amount} attack</span>;
   case 'MOVE_DAMAGED':return <span>→ {prefix}Move a damaged model up to {moment.distance}</span>;

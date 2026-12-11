@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, canPlayerAct, createGame, createSandboxGame, getSandboxSpellCatalog, GameRuleError, SANDBOX_ACTION_LIMIT, turnActionLimit } from '../src';
+import { applyAction, canPlayerAct, createGame, createSandboxGame, getAllMoments, getSandboxSpellCatalog, getSpellType, GameRuleError, SANDBOX_ACTION_LIMIT, turnActionLimit } from '../src';
 import type { GameAction, GameState } from '../src';
 
 const act=(g:GameState,action:GameAction)=>applyAction(g,action);
@@ -47,8 +47,11 @@ describe('sandbox mode',()=>{
   const catalog=getSandboxSpellCatalog();
   expect(catalog.length).toBeGreaterThan(50);
   expect(new Set(catalog.map(c=>`${c.schoolId}|${c.name}`)).size).toBe(catalog.length);
-  g=give(g,'p1','mage-tiriki-1',{slot:'slot3'});
-  g=give(g,'p1','mage-tiriki-1',{slot:'slot1'});
+  expect(catalog.some(c=>c.id==='mage-rikkart-1')).toBe(true);
+  // A plain room spell that resolves without prompts.
+  const roomSpell=catalog.find(c=>c.target==='ROOM'&&!c.powerful&&getSpellType(c)==='COMBAT'&&getAllMoments(c).every(m=>m.effect==='DAMAGE'||m.effect==='INSTABILITY'))!;
+  g=give(g,'p1',roomSpell.id,{slot:'slot3'});
+  g=give(g,'p1',roomSpell.id,{slot:'slot1'});
   expect(g.players[0].prepared.slot3?.card.id.startsWith('sandbox-')).toBe(true);
   const room=roomOf(g,'p1');
   for(const slot of ['slot3','slot1'] as const) {
