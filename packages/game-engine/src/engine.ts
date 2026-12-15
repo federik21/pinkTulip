@@ -229,7 +229,7 @@ export const ROOM_EFFECT_LABELS: Record<RoomEffect,string> = {
  BIBLIOTHECA_STANDARD:'Draw 1 quest', BIBLIOTHECA_REBUILT:'Draw 2 cards from different available schools',
  OBSERVATORY_STANDARD:'Draw 1 quest', OBSERVATORY_REBUILT:'Each other mage loses 1 VP',
  SANCTUARY_STANDARD:'Draw 1 quest', SANCTUARY_REBUILT:'Heal yourself for 3, then heal any model for 3',
- FORGE_STANDARD:'Place 1 instability in a room within range 1', FORGE_REBUILT:'Move 1, move 1, attack, move 1, move 1',
+ FORGE_STANDARD:'Place 1 instability in a room within range 1', FORGE_REBUILT:'Move 1, move 1, attack, move 1, move 1, attack',
  GARDEN_STANDARD:'Place 1 instability in a room within range 1', GARDEN_REBUILT:'Heal yourself for 3, then heal any model for 3',
  TREASURE_STANDARD:'Place 1 instability in a room within range 1', TREASURE_REBUILT:'Gain 2 VP and draw an event',
  ORACLE_STANDARD:'Draw 1 random card from your discard', ORACLE_REBUILT:'Shuffle your discard into your grimoire and choose a card to draw',
@@ -2544,8 +2544,8 @@ function summonRoomEvocation(s:GameState,p:Player,kind:EvocationKind,room:Room,e
  if(evocation)s.log.push(`${p.name} summons ${evocation.name} in ${room.name}.`);
  return evocation;
 }
-// Rebuilt Forge: move 1, move 1, optional attack, move 1, move 1.
-const FORGE_STEPS:Array<['move'|'attack',string]>=[['move','Forge move 1'],['move','Forge move 2'],['attack','Forge attack'],['move','Forge move 3'],['move','Forge move 4']];
+// Rebuilt Forge: move 1, move 1, optional attack, move 1, move 1, optional attack.
+const FORGE_STEPS:Array<['move'|'attack',string]>=[['move','Forge move 1'],['move','Forge move 2'],['attack','Forge attack'],['move','Forge move 3'],['move','Forge move 4'],['attack','Forge attack 2']];
 export function forgeDestinations(s:GameState,p:Player):Hex[] {
  return s.board.tiles.filter(tile=>areAdjacent(p.wizard.position,tile)&&!s.board.rooms.some(candidate=>candidate.startingFor&&inRoomPosition(candidate,tile)));
 }
@@ -3360,6 +3360,14 @@ function resolveInstabilityEffect(s:GameState,owner:Player,spell:Card,actor:Mode
   if(room)resolveInstruction(s,owner,instruction,undefined,room.id,actor,effect,damageOrigin);
  }}],()=>{if((effect.instabilityPlaced??0)>0)progressTriggeredQuests(s,owner,{event:'INSTABILITY_EFFECT'});});
 }
+// Models a combat spell targets or that are about to suffer its effects. Being inside a targeted room is not being
+// targeted: there only enemy models (hit by its damage) react, and the caster reacts to a mandatory Pain it would suffer.
+function combatSpellAffected(s:GameState,caster:Player,spell:Card,refs:ModelSnapshot[],actor:ModelSnapshot):ModelSnapshot[] {
+ const affected=spell.target==='ROOM'?refs.filter(ref=>ref.playerId!==caster.id):[...refs];
+ const pain=getAllMoments(spell).some(step=>step.effect==='PAIN'&&!step.optional);
+ if(pain&&liveModel(s,actor)&&!affected.some(ref=>ref.id===actor.id))affected.push(actor);
+ return affected;
+}
 function resolveEffectMoments(s:GameState,caster:Player,spell:Card,room:Room|undefined,refs:ModelSnapshot[],actor:ModelSnapshot,damageOrigin:DamageOrigin='SPELL',protectedTargets=new Set<string>(),preventMainEffect=false,spellEvent?:SpellEvent) {
  const ctx=context(s),previousOrigin=ctx.origin;
  ctx.origin=damageOrigin;
@@ -3520,6 +3528,7 @@ function resolveMomentBody(s:GameState,caster:Player,spell:Card,step:Moment,room
    if(accepted!=='PAIN'){s.log.push(`${caster.name} declines the Pain.`);return;}
   }
   const self=snapshot(s,caster.id);
+  if(self&&effect.protectedTargets?.has(self.id)){s.log.push(`${caster.name} ignores the Pain of ${spell.name}.`);return;}
   if(self&&liveModel(s,self))effect.painDefeatCheck={ref:self,brTrophies:s.blackRose.trophies.length};
   damage(s,caster,step.amount);
   effect.painResolved=true;
@@ -4154,7 +4163,7 @@ function castSpell(s: GameState, p: Player, command: Extract<GameAction,{type:'C
  const ctx=context(s),wasSuppressed=ctx.suppress,hadNoProtections=ctx.noProtections;
  if(spell.ignoreProtections&&!reactive){ctx.noProtections=true;s.log.push(`${spell.name}: Protection spells will not trigger while it resolves.`);}
  try {
- if(!reactive&&getSpellType(spell)==='COMBAT')for(const ref of refs) {
+ if(!reactive&&getSpellType(spell)==='COMBAT')for(const ref of combatSpellAffected(s,p,spell,refs,actor)) {
   const prevented={value:false};
   emitEvent(s,{event:'SPELL_TARGETED',actor,model:ref,roomId:modelFeedbackTarget(s,ref)?.roomId,spellType:'COMBAT',sourceCard:spell,prevented});
   if(prevented.value)protectedTargets.add(ref.id);

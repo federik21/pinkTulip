@@ -133,6 +133,14 @@ describe('blind setup and preparation', () => {
   if(action?.type==='DRAFT_SCHOOL')expect(s.library.map(deck=>deck.id)).toContain(action.schoolId);
   expect(randomSpy).toHaveBeenCalled();
  });
+ it("draws study spells from the bot's drafted school first", () => {
+  const s = lobby(2, ['p1']);
+  s.phase = 'STUDY';
+  const school = s.library.find(deck => deck.cards.length + deck.discard.length >= 4)!;
+  s.players[0].startingSchoolId = school.id;
+
+  expect(next(s)).toEqual({ type: 'DRAW_STUDY', playerId: 'p1', deckIds: Array(4).fill(school.id) });
+ });
  it('last bot discard/preparation automatically synchronizes a human who already finished', () => {
   let s = lobby(2, ['p2']); s.phase = 'STUDY'; s.players[0].studyDone = true;
   s = step(s); s = step(s); expect(s.phase).toBe('PREPARATION');

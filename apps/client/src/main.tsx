@@ -102,7 +102,7 @@ function SpellCard({card,label,selected,disabled,dimmed=false,onClick,used=false
  if(hasImage) {
   const dark=side==='DARK'&&!card.lightOnly;
   const labelNode=label&&<span className="spell-card-label">{label}</span>;
-  const picture=<CardImage card={card} side={dark?'DARK':'LIGHT'} half={half}/>;
+  const picture=<CardImage card={card} side={dark?'DARK':'LIGHT'} half={half} onSelect={onClick&&!disabled?onClick:undefined} onRotate={!card.lightOnly&&side!==undefined&&onSideChange&&chooseSide&&!disabled?()=>onSideChange(dark?'LIGHT':'DARK'):undefined}/>;
   const status=used&&<span className="spell-status" data-spell-status="SPENT">Spent</span>;
   const rotateButton=(!card.lightOnly && side!==undefined && onSideChange && chooseSide) ? <button type="button" className="spell-rotate" data-rotate-card={card.id} aria-label={`Rotate ${card.name} to its ${dark?'light':'dark'} side`} title={dark?'Showing dark side · rotate to light':'Rotate to dark side'} aria-pressed={dark} disabled={disabled} onClick={event=>{event.stopPropagation(); event.preventDefault(); onSideChange(dark?'LIGHT':'DARK');}}>↻</button> : null;
   if(chooseSide)return <article className={className} data-chosen-side={side}>

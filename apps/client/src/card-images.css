@@ -42,6 +42,10 @@
 .quest-trophy-counts{display:block;margin:4px 0;font-size:11px;color:var(--muted)}
 
 .card-zoom{position:fixed;z-index:2000;overflow:hidden;border:1px solid var(--gold);border-radius:12px;background:#0d0b10;box-shadow:0 14px 40px #000c;pointer-events:none;line-height:0}
+.card-zoom.is-touch{pointer-events:auto;overflow:visible;border:0;background:none;line-height:normal}
+.card-zoom.is-touch>img{border:1px solid var(--gold);border-radius:12px}
+.card-zoom-actions{position:absolute;left:0;right:0;top:calc(100% + 8px);display:flex;gap:8px}
+.card-zoom-actions button{flex:1;min-height:44px;padding:6px 8px}
 .card-zoom img{display:block;width:100%;height:auto}
 .card-zoom img.is-dark{transform:rotate(180deg)}
 

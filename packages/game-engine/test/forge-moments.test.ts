@@ -29,13 +29,13 @@ const spark = (): Card => ({
 });
 const activate = (s: GameState) => applyAction(applyAction(s, { type: 'BEGIN_PHYSICAL_ACTION', playerId: 'p1', kind: 'ATTACK' }), { type: 'ACTIVATE_ROOM', playerId: 'p1' });
 
-describe('rebuilt Forge: move, move, optional attack, move, move, one visible step at a time', () => {
+describe('rebuilt Forge: move, move, optional attack, move, move, optional attack, one visible step at a time', () => {
  it('activating the room moves nothing; each move commits and shows the new room', () => {
   const s = fixture(), forge = forgeOf(s);
   s.players[0].wizard.position = { ...forge.tiles[0] };
   let g = activate(s);
   expect(g.pendingDecision).toBeUndefined();
-  expect(g.activation?.forge).toMatchObject({ index: 0, steps: ['move', 'move', 'attack', 'move', 'move'] });
+  expect(g.activation?.forge).toMatchObject({ index: 0, steps: ['move', 'move', 'attack', 'move', 'move', 'attack'] });
   expect(g.players[0].wizard.position).toEqual(forge.tiles[0]);
   expect(() => applyAction(g, { type: 'END_ACTIVATION', playerId: 'p1' })).toThrow(/Forge/);
   expect(() => applyAction(g, { type: 'FORGE_SKIP', playerId: 'p1' })).toThrow(/attack/);
@@ -54,7 +54,7 @@ describe('rebuilt Forge: move, move, optional attack, move, move, one visible st
   expect(() => applyAction(g, { type: 'FORGE_MOVE', playerId: 'p1', destination: exits(g)[0] })).toThrow(/No Forge/);
  });
 
- it('offers an optional attack after the second move, then two more moves', () => {
+ it('offers an optional attack after the second move and another after the final two moves', () => {
   for (const decline of [false, true]) {
    const s = fixture(), forge = forgeOf(s);
    s.players[0].wizard.position = { ...forge.tiles[0] };
@@ -70,7 +70,14 @@ describe('rebuilt Forge: move, move, optional attack, move, move, one visible st
    g = applyAction(g, decline ? { type: 'FORGE_SKIP', playerId: 'p1' } : { type: 'FORGE_ATTACK', playerId: 'p1', targetId: 'p2' });
    expect(g.players[1].wizard.damageCubes).toBe(decline ? damage : damage + g.players[0].wizard.attack);
    expect(g.activation?.forge?.index).toBe(3);
-   for (let i = 0; i < 2; i++) g = applyAction(g, { type: 'FORGE_MOVE', playerId: 'p1', destination: exits(g)[0] });
+   g = applyAction(g, { type: 'FORGE_MOVE', playerId: 'p1', destination: exits(g)[0] });
+   const finalDestination = exits(g)[0];
+   g.players[1].wizard.position = { ...finalDestination };
+   g = applyAction(g, { type: 'FORGE_MOVE', playerId: 'p1', destination: finalDestination });
+   expect(g.activation?.forge?.index).toBe(5);
+   const finalDamage = g.players[1].wizard.damageCubes;
+   g = applyAction(g, { type: 'FORGE_ATTACK', playerId: 'p1', targetId: 'p2' });
+   expect(g.players[1].wizard.damageCubes).toBe(finalDamage + g.players[0].wizard.attack);
    expect(g.activation?.forge).toBeUndefined();
   }
  });

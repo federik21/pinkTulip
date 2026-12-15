@@ -347,8 +347,13 @@ function* candidates(s: GameState): Generator<GameAction> {
    if (s.phase === 'STUDY') {
     if (!p.studyDrawn) {
      const deckIds: string[] = [];
+     const school = s.library.find(deck => deck.id === p.startingSchoolId);
+     if (school) {
+      for (let i = 0; i < Math.min(4, school.cards.length + school.discard.length); i++) deckIds.push(school.id);
+     }
      // Blind selection: ONLY school IDs and stock lengths, never card identities.
      for (const deck of [...s.library].sort((a, b) => compareId(a.id, b.id))) {
+      if (deck.id === p.startingSchoolId) continue;
       for (let i = 0; i < deck.cards.length + deck.discard.length && deckIds.length < 4; i++) deckIds.push(deck.id);
      }
      if (deckIds.length === 4) yield { type: 'DRAW_STUDY', playerId: p.id, deckIds };

@@ -83,6 +83,37 @@ describe('Shamanic school',()=>{
   expect(s.evocations.some(e=>e.playerId==='p2'&&e.kind==='TOTEM')).toBe(true);
  });
 
+ it('does not treat a mage inside a targeted room as targeted unless the spell affects it',()=>{
+  let s=fixture();
+  const earth=createShamanicDeck('shamanic','shamanic').find(card=>card.name==='Earth Totem')!;
+  s.players[0].prepared.rapid={card:earth,used:false};
+  s=applyAction(s,{type:'ACTIVATE_SPELL',playerId:'p1',slot:'rapid'});
+  s.activation=activation('p1');
+  const spell={id:'room-combat',name:'Room combat',kind:'SPELL' as const,spellType:'COMBAT' as const,target:'ROOM' as const,range:2,effects:mainEffects([{effect:'DAMAGE' as const,amount:2}])};
+  s.players[0].prepared.rapid={card:spell,used:false};
+  s=applyAction(s,{type:'CAST_SPELL',playerId:'p1',slot:'rapid',roomId:'room-0,0'});
+  expect(s.pendingDecision).toBeFalsy();
+  expect(s.players[1].wizard.damageCubes).toBe(2);
+  expect(s.readiedSpells?.some(a=>a.playerId==='p1')).toBe(true);
+ });
+
+ it('lets Earth Totem ignore the Pain a room combat spell inflicts on its caster',()=>{
+  let s=fixture();
+  const earth=createShamanicDeck('shamanic','shamanic').find(card=>card.name==='Earth Totem')!;
+  s.players[0].prepared.rapid={card:earth,used:false};
+  s=applyAction(s,{type:'ACTIVATE_SPELL',playerId:'p1',slot:'rapid'});
+  s.activation=activation('p1');
+  const spell={id:'room-pain',name:'Room pain',kind:'SPELL' as const,spellType:'COMBAT' as const,target:'ROOM' as const,range:2,effects:mainEffects([{effect:'DAMAGE' as const,amount:2},{effect:'PAIN' as const,amount:2}])};
+  s.players[0].prepared.rapid={card:spell,used:false};
+  s=applyAction(s,{type:'CAST_SPELL',playerId:'p1',slot:'rapid',roomId:'room-0,0'});
+  expect(s.pendingDecision).toMatchObject({kind:'REACTIVE_SPELL',playerId:'p1'});
+  const decision=s.pendingDecision!;
+  s=applyAction(s,{type:'RESPOND_REACTIVE_SPELL',playerId:'p1',key:decision.key,activeSpellId:decision.options[0].activeSpellId,targetId:decision.options[0].targets[0].id});
+  expect(s.players[0].wizard.damageCubes).toBe(0);
+  expect(s.players[1].wizard.damageCubes).toBe(2);
+  expect(s.log.some(line=>/ignores the Pain of Room pain\./.test(line))).toBe(true);
+ });
+
  it('prevents the effect of an ongoing combat spell on the protected mage',()=>{
   let s=fixture();
   const earth=createShamanicDeck('shamanic','shamanic').find(card=>card.name==='Earth Totem')!;

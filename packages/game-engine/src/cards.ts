@@ -162,7 +162,7 @@ function describeTrigger(condition:TriggerCondition):string {
    : condition.relation==='ANY'?'When a model takes damage':`When a model takes damage from ${subject('model')}`;
   case 'DAMAGE_DEALT':return `When ${subject('model')} deals damage`;
   case 'SPELL_CAST':return `When ${subject('mage')} casts a spell`;
-  case 'SPELL_TARGETED':return `When a combat spell targets ${subject('model')}`;
+  case 'SPELL_TARGETED':return `When a combat spell targets or is about to affect ${subject('model')}`;
   case 'ROOM_ACTIVATED':return `When ${subject('mage')} activates a room`;
   case 'EVOCATION_ACTIVATED':return `When ${subject('evocation')} activates`;
   case 'MAGE_ATTACK':return condition.relationTo==='EVENT_MODEL'&&condition.relation!=='ANY'
@@ -600,7 +600,7 @@ export function createShamanicDeck(prefix: string, schoolId?: string): Card[] {
   { name: 'Astral Path', spellType: 'CONTINGENCY', range: 0, target: 'SELF', effects: unstableEffects([{ effect: 'COMPLETE_QUEST' }]),
    rulesText: 'Choose one of your active quests. Lose VP equal to the moon level to complete it (requires at least that many VP).' },
   { name: 'Earth Totem', spellType: 'PROTECTION', range: 0, target: 'SELF', effects: mainEffects([]),
-   triggerText: 'When a combat spell targets you or you are about to suffer the effect of an ongoing combat spell',
+   triggerText: 'When a combat spell targets you or you are about to suffer its effects (including Pain or an ongoing combat spell)',
    trigger: { event: 'SPELL_TARGETED', relation: 'SELF', relationTo: 'EVENT_MODEL', scope: 'ANY', spellTypes: ['COMBAT'] },
    triggerEffects: [{ effect: 'PREVENT_SPELL', target: 'EVENT_ACTOR' }, { effect: 'SUMMON', kind: 'TOTEM', position: 'CASTER', target: 'OWNER' }],
    rulesText: 'Ignore that spell effect. Summon a Totem in your room.' },

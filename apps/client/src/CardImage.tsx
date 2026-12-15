@@ -6,8 +6,8 @@ import { getCardImage } from './cardImages';
 const CARD_RATIO = 744 / 1040;
 type Anchor = { left: number; right: number; top: number; height: number };
 
-function previewWidth(ratio: number): number {
- return Math.max(120, Math.min(380, window.innerWidth - 24, (window.innerHeight - 24) * ratio));
+function previewWidth(ratio: number, reserve = 24): number {
+ return Math.max(120, Math.min(380, window.innerWidth - 24, (window.innerHeight - reserve) * ratio));
 }
 
 function zoomStyle(anchor: Anchor, ratio: number): React.CSSProperties {
@@ -19,9 +19,10 @@ function zoomStyle(anchor: Anchor, ratio: number): React.CSSProperties {
 }
 
 function centeredZoomStyle(ratio: number): React.CSSProperties {
- const width = previewWidth(ratio);
+ const actionsHeight = 60;
+ const width = previewWidth(ratio, 24 + actionsHeight);
  const height = width / ratio;
- return { left: Math.max(8, (window.innerWidth - width) / 2), top: Math.max(8, (window.innerHeight - height) / 2), width };
+ return { left: Math.max(8, (window.innerWidth - width) / 2), top: Math.max(8, (window.innerHeight - height - actionsHeight) / 2), width };
 }
 
 /** Only one touch preview is open at a time. */
@@ -32,20 +33,21 @@ let closeActiveTouchPreview: (() => void) | null = null;
  * Hovering with a mouse shows a larger copy of the whole card, oriented like the active side.
  * On touch, the first tap shows the enlarged card without activating it; the next tap goes through to the card's own action.
  */
-export function CardImage({ card, side = 'LIGHT', half = false }: { card: Card; side?: SpellSide; half?: boolean }) {
+export function CardImage({ card, side = 'LIGHT', half = false, onSelect, onRotate }: { card: Card; side?: SpellSide; half?: boolean; onSelect?: () => void; onRotate?: () => void }) {
  const image = getCardImage(card);
  if (!image) return null;
  const dark = side === 'DARK' && !card.lightOnly;
- return <ScanImage image={image} alt={`${card.name}${dark ? ' (dark side)' : ''}`} dark={dark} half={half} />;
+ return <ScanImage image={image} alt={`${card.name}${dark ? ' (dark side)' : ''}`} dark={dark} half={half} onSelect={onSelect} onRotate={onRotate} />;
 }
 
-type ScanImageProps = { image: { thumb: string; large: string }; alt: string; dark?: boolean; half?: boolean; className?: string; ratio?: number };
+type ScanImageProps = { image: { thumb: string; large: string }; alt: string; dark?: boolean; half?: boolean; className?: string; ratio?: number; onSelect?: () => void; onRotate?: () => void };
 
 /** Scanned card picture with the shared hover/touch zoom. */
-export function ScanImage({ image, alt, dark = false, half = false, className = 'card-image', ratio = CARD_RATIO }: ScanImageProps) {
+export function ScanImage({ image, alt, dark = false, half = false, className = 'card-image', ratio = CARD_RATIO, onSelect, onRotate }: ScanImageProps) {
  const [anchor, setAnchor] = useState<Anchor | null>(null);
  const [touchPreview, setTouchPreview] = useState(false);
  const frameRef = useRef<HTMLSpanElement>(null);
+ const previewRef = useRef<HTMLDivElement>(null);
  const pointerTypeRef = useRef('');
  const previewingRef = useRef(false);
 
@@ -58,7 +60,8 @@ export function ScanImage({ image, alt, dark = false, half = false, className = 
   closeActiveTouchPreview?.();
   closeActiveTouchPreview = close;
   const dismissOutside = (event: PointerEvent) => {
-   if (!frameRef.current?.contains(event.target as Node)) close();
+   const target = event.target as Node;
+   if (!frameRef.current?.contains(target) && !previewRef.current?.contains(target)) close();
   };
   document.addEventListener('pointerdown', dismissOutside);
   return () => {
@@ -67,6 +70,12 @@ export function ScanImage({ image, alt, dark = false, half = false, className = 
   };
  }, [touchPreview]);
 
+ const closePreview = () => {
+  previewingRef.current = false;
+  setTouchPreview(false);
+ };
+ // Inside an open modal dialog the top layer would otherwise hide the preview.
+ const portalHost = (): HTMLElement => frameRef.current?.closest('dialog') ?? document.body;
  const zoomImage = <img src={image.large} alt="" className={dark ? 'is-dark' : undefined} draggable={false} />;
  return <span
   ref={frameRef}
@@ -95,7 +104,14 @@ export function ScanImage({ image, alt, dark = false, half = false, className = 
   }}
  >
   <img src={image.thumb} alt={alt} draggable={false} loading="lazy" />
-  {anchor && createPortal(<div className="card-zoom" role="presentation" style={zoomStyle(anchor, ratio)}>{zoomImage}</div>, document.body)}
-  {touchPreview && createPortal(<div className="card-zoom" role="presentation" style={centeredZoomStyle(ratio)}>{zoomImage}</div>, document.body)}
+  {anchor && createPortal(<div className="card-zoom" role="presentation" style={zoomStyle(anchor, ratio)}>{zoomImage}</div>, portalHost())}
+  {touchPreview && createPortal(<div ref={previewRef} className="card-zoom is-touch" role="presentation" style={centeredZoomStyle(ratio)}>
+   {zoomImage}
+   <div className="card-zoom-actions">
+    {onSelect && <button type="button" onClick={() => { closePreview(); onSelect(); }}>Select</button>}
+    {onRotate && <button type="button" onClick={() => onRotate()}>Rotate</button>}
+    <button type="button" onClick={closePreview}>Close</button>
+   </div>
+  </div>, portalHost())}
  </span>;
 }
