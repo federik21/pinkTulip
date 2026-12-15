@@ -60,3 +60,5 @@
 .mage-draft-spell p{margin:0;font-size:11px;line-height:1.5}
 .mage-draft-spell p b{color:#d1bf9d}
 .mage-draft-option>button{margin-top:auto}
+
+.quest-card-image{display:block;width:180px;max-width:100%;height:auto;margin:0 0 8px;border-radius:6px}

@@ -1,3 +1,4 @@
+import { getQuestImage } from './questImages';
 import React, { useState } from 'react';
 import { ENDGAME_REWARDS, GameAction, GameState, Moment, Player, Quest, getMageMovement, getMainMoments, getQuestRewardTargets, getRoomRewards, JINX_LABELS } from '@brw/game-engine';
 import { JinxList } from './JinxList';
@@ -82,7 +83,7 @@ function rewardMoment(moment:Moment):string {
 
 function QuestEntry({game,me,quest,disabled,send}:{game:GameState;me:Player;quest:Quest;disabled:boolean;send:(action:GameAction)=>void}) {
  const [targetId,setTargetId]=useState('');
- const ready=!!quest.completed&&!quest.claimed,card=quest.rewardAction;
+ const ready=!!quest.completed&&!quest.claimed,card=quest.rewardAction,questImage=getQuestImage(quest.name);
  const targets=card?getQuestRewardTargets(game,me,card):[];
  const self=card?.target==='SELF',target=targets.find(t=>t.id===(self?me.id:targetId));
  const useReward=()=>{
@@ -90,8 +91,9 @@ function QuestEntry({game,me,quest,disabled,send}:{game:GameState;me:Player;ques
   send({type:'USE_QUEST_REWARD',playerId:me.id,questId:quest.id,...targeting});
  };
  return <article className={`quest-entry${ready?' quest-ready':''}`} aria-label={quest.name}>
+  {questImage?<>{ready&&<span className="quest-ready-label"><span aria-hidden="true">✦ </span>Completed · unsolved</span>}<img className="quest-card-image" src={questImage} alt={quest.name}/></>:<>
   <div className="quest-heading"><h3><span aria-hidden="true">◇ </span>{quest.name}</h3>{ready&&<span className="quest-ready-label"><span aria-hidden="true">✦ </span>Completed · unsolved</span>}</div>
-  <p>{quest.description}</p><span className="badge">+{quest.reward} VP when solved</span>
+  <p>{quest.description}</p><span className="badge">+{quest.reward} VP when solved</span></>}
   <div className="quest-progress-cubes" role="img" aria-label={`${quest.name} progress: ${quest.progress??0} of ${quest.amount} cubes`}>
    {Array.from({length:quest.amount},(_,index)=><span key={index} className={`quest-progress-cube${index<(quest.progress??0)?' is-filled':''}`} aria-hidden="true"/>)}
   </div>

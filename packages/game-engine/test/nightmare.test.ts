@@ -89,6 +89,15 @@ describe('Nightmare school',()=>{
   expect(full.pendingDecision).toBeUndefined();
   expect(full.log.some(line=>line.includes('has an Umbra in every evocation slot; none assigned.'))).toBe(true);
  });
+ it('Painful Loss light side inflicts 2 damage to mages in the target room',()=>{
+  const s=fixture();
+  s.players[0].wizard.position={q:1,r:0};
+  s.players[0].prepared.rapid={used:false,card:card('Painful Loss')};
+  let done=applyAction(s,{type:'CAST_SPELL',playerId:'p1',slot:'rapid',roomId:'room-0,0'});
+  while(done.pendingDecision?.kind==='CHOICE')done=choose(done,done.pendingDecision.options[0].id);
+  expect(done.players[1].wizard.damageCubes).toBe(2);
+  expect(done.evocations.find(e=>e.kind==='UMBRA')).toMatchObject({assignedTo:'p2'});
+ });
  it('activates on Humiliation and is removed when its mage is defeated',()=>{
   let s=castHumiliationAfterAssign(fixture());
   const id=s.evocations.find(e=>e.kind==='UMBRA')!.id;

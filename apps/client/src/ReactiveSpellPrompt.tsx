@@ -3,6 +3,12 @@ import { Card, GameAction, GameState, PendingDecision, getSpellType } from '@brw
 import { SPELL_TYPE_LABELS } from './presentation';
 import { DecisionDialog } from './DecisionDialog';
 import { SpellDescription } from './SpellDescription';
+import { CardImage } from './CardImage';
+import { getCardImage } from './cardImages';
+
+function CardFace({card,label}:{card:Card;label:string}) {
+ return <figure className="reactive-card"><figcaption>{label}</figcaption>{getCardImage(card)?<CardImage card={card}/>:<strong>{card.name}</strong>}</figure>;
+}
 
 function Modal({title,children,onCancel}:{title:string;children:React.ReactNode;onCancel?:()=>void}) {
  const ref=useRef<HTMLDialogElement>(null);
@@ -39,9 +45,10 @@ function RevealDecision({decision,disabled,send}:{decision:Extract<PendingDecisi
   <aside className="reactive-effect-recap" role="region" aria-label="Effect currently resolving">
   <strong>Triggering action</strong><p>{recap.summary}</p>
   {recap.moment&&<p><b>Current moment:</b> {recap.moment}</p>}
-  {recap.sourceCard&&<div className="reactive-source-rules"><h3>Card rules · {recap.sourceCard.name}</h3><SpellDescription card={recap.sourceCard} showMoments/></div>}
+  {recap.sourceCard&&<div className="reactive-source-rules"><CardFace card={recap.sourceCard} label="Card being resolved"/><h3>Card rules · {recap.sourceCard.name}</h3><SpellDescription card={recap.sourceCard} showMoments/></div>}
   </aside>
   <label>Spell to resolve next<select aria-label="Spell to reveal" value={spellId} disabled={disabled} onChange={event=>{setSpellId(event.target.value);setTargetId('');}}>{decision.options.map(o=><option key={o.activeSpellId} value={o.activeSpellId}>{o.card.name}</option>)}</select></label>
+  <CardFace card={option.card} label="Your trap"/>
   <SpellDescription card={option.card}/>
     {option.card.triggerTarget?<p className="forced-trigger-target" role="status">Target fixed by trigger: <strong>{option.targets[0]?.name}</strong></p>:
      <label>Target<select aria-label="Triggered spell target" value={targetId} disabled={disabled} onChange={event=>setTargetId(event.target.value)}><option value="">Choose a target</option>{option.targets.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
