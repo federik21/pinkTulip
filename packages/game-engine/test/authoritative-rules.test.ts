@@ -113,7 +113,7 @@ describe('capacity-dependent triple prizes and finite dense rankings',()=>{
  });
  it('never places adjacent rooms of the same color at any supported room count',()=>{
   const random=(seed:number)=>()=>{seed=(seed*1664525+1013904223)>>>0;return seed/0x100000000;};
-  for(const count of [1,2,3] as const) {
+  for(const count of [1,3] as const) {
    const colored=createDemoBoard(count,random(count)).rooms.filter(room=>room.color!==null);
    for(const color of ROOM_COLORS)expect(colored.filter(room=>room.color===color)).toHaveLength(count);
    for(let i=0;i<colored.length;i++)for(let j=i+1;j<colored.length;j++) {

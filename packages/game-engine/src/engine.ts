@@ -2381,9 +2381,10 @@ function finishBlackRose(s: GameState) {
   // block a replacement nor count against the active quest limit.
   for(const quest of held.filter(q=>q.claimed))if(!s.questDiscard.some(q=>q.id===quest.id))s.questDiscard.push(quest);
   const quests=held.filter(q=>!q.claimed);p.quest=quests.shift()??null;p.additionalQuests=quests;
-  if(!p.quest) {
-   p.quest=drawQuest(s);
-   if(p.quest)s.log.push(`${p.name} receives a personal quest.`);
+  // Completed-but-unsolved quests don't count as active, so they never block a new draw.
+  if(!activeQuests(p).length) {
+   const quest=drawQuest(s);
+   if(quest){if(p.quest)p.additionalQuests.push(quest);else p.quest=quest;s.log.push(`${p.name} receives a personal quest.`);}
   }
  }
  s.blackRoseResolved=true;

@@ -148,6 +148,11 @@ describe('Black Rose only counts unsolved quests when issuing replacements',()=>
   const after=applyAction(s,{type:'ADVANCE_PHASE',playerId:s.hostId,expectedPhase:'BLACK_ROSE',expectedRound:s.round});
   expect(after.players[0].quest).toBeTruthy();expect(after.players[0].quest!.claimed).toBe(false);
   if(mode==='completed-unsolved'||mode==='incomplete')expect(after.players[0].quest).toEqual(quest);
+  if(mode==='completed-unsolved'){
+   expect(after.players[0].additionalQuests).toHaveLength(1);
+   expect(after.players[0].additionalQuests[0]).toMatchObject({completed:false,claimed:false});
+  }
+  if(mode==='incomplete')expect(after.players[0].additionalQuests).toHaveLength(0);
   if(mode==='solved-and-additional')expect(after.players[0].quest!.id).toBe(additional!.id);
   if(mode==='solved-only')expect(after.players[0].quest!.id).not.toBe(quest.id);
   const held=after.players.flatMap(p=>[...(p.quest?[p.quest]:[]),...p.additionalQuests]);const ids=[...after.questDeck,...after.questDiscard,...held].map(q=>q.id);

@@ -296,7 +296,7 @@ export function createAgonyDeck(prefix: string, schoolId?: string): Card[] {
  const patterns: Omit<Card, 'id' | 'kind'>[] = [
   { name: 'Shared Torture', effects: mainEffects([moment.damage(4), moment.convert(1), moment.pain(3)]), range: 1, target: 'MODEL' },
   { name: 'Grim Torment', effects: unstableEffects([moment.damage(3), moment.pain(1)]), range: 2, target: 'MODEL' },
-  { name: 'Cross and Delight', effects: unstableEffects([moment.summon('SUCCUBUS'), moment.pain(1), moment.activateEvocation('SUCCUBUS')]), range: 1, target: 'ROOM' },
+  { name: 'Cross and Delight', effects: unstableEffects([moment.summon('SUCCUBUS', 'TARGET'), moment.pain(1), moment.activateEvocation('SUCCUBUS')]), range: 1, target: 'ROOM' },
   { name: 'Torment', spellType: 'TRAP', effects: mainEffects([moment.damage(2), moment.summon('SUCCUBUS', 'TARGET')]), range: Number.POSITIVE_INFINITY, target: 'MODEL',
     triggerText: 'When an enemy model deals damage',
    trigger:{event:'DAMAGE_DEALT',relation:'ENEMY',scope:'ANY'}, triggerTarget:'EVENT_ACTOR',

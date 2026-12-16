@@ -11,8 +11,8 @@ function fixture(actionsUsed=0):GameState {
  s.players[0].prepared.rapid={card:deck.cards.splice(index,1)[0],used:false};
  return s;
 }
-function cast(s:GameState,redirect=false):GameState {
- let result=applyAction(s,{type:'CAST_SPELL',playerId:'p1',slot:'rapid',roomId:'room-0,0'});
+function cast(s:GameState,redirect=false,roomId='room-0,0'):GameState {
+ let result=applyAction(s,{type:'CAST_SPELL',playerId:'p1',slot:'rapid',roomId});
  if(result.pendingDecision?.kind==='SOUL_TITHE')result=applyAction(result,{type:'RESPOND_SOUL_TITHE',playerId:'p1',accept:redirect});
  return result;
 }
@@ -20,7 +20,7 @@ function cast(s:GameState,redirect=false):GameState {
 describe('Cross and Delight final activation moment',()=>{
  it('prints Summon, Pain 1, then Activate Succubus without restoring older damage/instability',()=>{
   expect(getMainMoments(fixture().players[0].prepared.rapid!.card)).toEqual([
-   {effect:'SUMMON',kind:'SUCCUBUS',position:'CASTER'},
+   {effect:'SUMMON',kind:'SUCCUBUS',position:'TARGET'},
    {effect:'PAIN',amount:1},
    {effect:'ACTIVATE_EVOCATION',kind:'SUCCUBUS'},
   ]);
@@ -42,6 +42,11 @@ describe('Cross and Delight final activation moment',()=>{
   const moved=applyAction(result,{type:'EVOCATION_STEP',playerId:'p1',destination:{q:1,r:0}});
   expect(moved.evocationActivation?.movesRemaining).toBe(1);
   expect(moved.evocations[0].position).toEqual({q:1,r:0});
+ });
+ it('summons the Succubus in the target room, not the caster’s room',()=>{
+  const result=cast(fixture(),false,'room-1,0');
+  expect(result.evocations[0]).toMatchObject({name:'Succubus',playerId:'p1',position:{q:1,r:0}});
+  expect(result.players[0].wizard.position).toEqual({q:0,r:0});
  });
  it('lets the summoned Succubus absorb Pain before using its increased attack',()=>{
   const result=cast(fixture(),true);
