@@ -244,6 +244,8 @@ function App() {
  const [shownBoard,setShownBoard]=useState<(EventCard|null)[]>([]),shownBoardRef=useRef<(EventCard|null)[]>([]);
  const [eventReveal,setEventReveal]=useState<{round:number;moon?:number;before:(EventCard|null)[];after:(EventCard|null)[];event:EventCard}|null>(null);
  const boardCursor=useRef<{gameId:string;key:string}|null>(null),revealing=useRef(false);
+ // Round key whose event reveal has been seen (or never applies); pending choices wait for it.
+ const [revealedKey,setRevealedKey]=useState('');
  const [effectTargetId,setEffectTargetId]=useState('');
  const [pickingEmerald,setPickingEmerald]=useState(false);
  const [choicePick,setChoicePick]=useState<{key:string;roomId:string}|null>(null);
@@ -347,20 +349,21 @@ function App() {
   const cursor=boardCursor.current;
   if(!cursor||cursor.gameId!==game.gameId){
    boardCursor.current={gameId:game.gameId,key};
-   shownBoardRef.current=game.eventBoard??[];setShownBoard(shownBoardRef.current);
+   shownBoardRef.current=game.eventBoard??[];setShownBoard(shownBoardRef.current);setRevealedKey(key);
    return;
   }
   if(game.phase==='BLACK_ROSE'&&cursor.key!==key){
+   cursor.key=key;
    if(game.usedEvent){
-    cursor.key=key;revealing.current=true;
+    revealing.current=true;
     setEventReveal({round:game.round,moon:game.moon,before:shownBoardRef.current,after:game.eventBoard??[],event:game.usedEvent});
-   }
+   }else setRevealedKey(key);
    return;
   }
   if(!revealing.current){shownBoardRef.current=game.eventBoard??[];setShownBoard(shownBoardRef.current);}
  },[game]);
  const dismissReveal=useCallback((board:(EventCard|null)[])=>{
-  revealing.current=false;shownBoardRef.current=board;setShownBoard(board);setEventReveal(null);
+  revealing.current=false;shownBoardRef.current=board;setShownBoard(board);setEventReveal(null);setRevealedKey(boardCursor.current?.key??'');
  },[]);
  const pendingChoiceKey=game?.pendingDecision?.kind==='CHOICE'?game.pendingDecision.key:'';
  useEffect(()=>{if(pendingChoiceKey)setQuickControls(false);},[pendingChoiceKey]);
@@ -508,7 +511,8 @@ function App() {
  const emeraldCtx=pickingEmerald&&myTurn?physicalContext(game,me,effectTargetId):null;
  const emeraldPicking=!!emeraldCtx&&!!active?.physicalAction&&!active.roomEffectUsed&&!active.exploring&&emeraldCtx.roomAvailable&&roomEffectNeedsTarget(emeraldCtx.currentEffect);
  const pendingDecision=game.pendingDecision;
- const choiceDecision=pendingDecision?.kind==='CHOICE'&&pendingDecision.playerId===me.id&&isRoomChoice(pendingDecision)?pendingDecision:null;
+ const revealPending=game.phase==='BLACK_ROSE'&&!!game.usedEvent&&revealedKey!==`${game.gameId}:${game.round}`;
+ const choiceDecision=!revealPending&&pendingDecision?.kind==='CHOICE'&&pendingDecision.playerId===me.id&&isRoomChoice(pendingDecision)?pendingDecision:null;
  const choiceRoomId=choiceDecision&&choicePick?.key===choiceDecision.key?choicePick.roomId:'';
  const mapPick=choiceDecision
   ?{prompt:choiceDecision.prompt,rooms:new Set(choiceDecision.options.map(o=>o.roomId!)),chosen:choiceRoomId,cancelLabel:choiceDecision.optional?'Decline':'',select:(id:string)=>setChoicePick({key:choiceDecision.key,roomId:id})}
@@ -629,7 +633,7 @@ const renderPrepared=(key:Slot,i:number)=>{const c=me.prepared[key];if(!c)return
   <CombatFeedback game={game} feedback={feedback}/>
   <SoulTithePrompt game={game} viewerId={me.id} connected={connected&&!paused} pending={pending} send={send}/>
   <ReactiveSpellPrompt game={game} viewerId={me.id} connected={connected&&!paused} pending={pending} send={send}/>
-  <ChoicePrompt game={game} viewerId={me.id} connected={connected&&!paused} pending={pending} send={send}/>
+  {!revealPending&&<ChoicePrompt game={game} viewerId={me.id} connected={connected&&!paused} pending={pending} send={send}/>}
   {spell&&activatingSpell&&!game.pendingDecision&&!choiceCard&&<ActivationConfirmation card={spell} disabled={pending||!myTurn||turnActionsRemaining===0} onConfirm={cast} onCancel={()=>{setSelectedSlot(null);setSelectedRoom(null);}}/>}
   <main>
    <div className="game-column">

@@ -39,8 +39,8 @@ export function EventBoard({ board }: { board: (EventCard | null)[] }) {
  </section>;
 }
 
-const REVEAL_AUTO_DISMISS_MS = 6500;
-const REVEAL_STEP_MS = [1000, 2200, 3000];
+const REVEAL_AUTO_DISMISS_MS = 12000;
+const REVEAL_STEP_MS = [1500, 3300, 4500];
 
 /**
  * Round-start reveal: the board shifts right (the last card fades out), the new event flips in from its back,
