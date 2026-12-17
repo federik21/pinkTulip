@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
 import { turnActionLimit, getAllMoments, ELEMENT_GLYPHS, getEffectiveSpell, getSpellForSide, SpellSide, spellFilterAllows, ignoresSpellFrom, spellReaches, getSpellType, getDiscardMoveCards, canUseSpellDummy, spellCanTargetModel, upgradeLegacyCards, getMageEvocationCount, getRoomEffect, roomEffectNeedsTarget, Card, EventCard, GameAction, GameState, Player, Room, MAX_MAGES, MIN_MAGES, ROOM_COLORS, ROOM_EFFECT_LABELS, isInStartingRoom, isWithinSpellRange, mustLeaveCell, hexDistance, hexKey, isUnstable } from '@brw/game-engine';
@@ -19,7 +19,7 @@ import { SpellDescription, DarkSideDescription } from './SpellDescription';
 import { SchoolIcon } from './SchoolIcon';
 import { CardImage } from './CardImage';
 import { getCardImage } from './cardImages';
-import { EventBoard, EventImage } from './EventBoard';
+import { EventBoard, EventImage, EventReveal } from './EventBoard';
 import { LobbyPanel } from './LobbyPanel';
 import { SetupPanel } from './SetupPanel';
 import { InfoPopup } from './InfoPopup';
@@ -207,7 +207,7 @@ function RoseQuestDiscardPanel({game,me,send}:{game:GameState;me:Player;send:Sen
  const used=(game.roseQuestDiscards??[]).includes(me.id);
  if(!quests.length&&!used)return null;
  if(used)return <div className="notice">You discarded a quest for the Black Rose this round.</div>;
- return <section className="quest-limit-panel"><span className="eyebrow">Before quests are drawn</span><h3>Discard a quest? (optional)</h3><p>Once per round you may discard one active quest. The Black Rose gains 1 VP.</p><div className="quest-choices">{quests.map(quest=><button key={quest.id} onClick={()=>send({type:'DISCARD_QUEST_FOR_ROSE',playerId:me.id,questId:quest.id})}><strong>{quest.name}</strong><span>{quest.description}</span><small>+{quest.reward} VP</small></button>)}</div></section>;
+ return <><h2>Discard a quest?</h2><div className="quest-choices">{quests.map(quest=><button key={quest.id} onClick={()=>send({type:'DISCARD_QUEST_FOR_ROSE',playerId:me.id,questId:quest.id})}><strong>{quest.name}</strong><small>+1 VP for the Black Rose</small></button>)}</div></>;
 }
 
 function App() {
@@ -240,6 +240,10 @@ function App() {
  const [momentToast,setMomentToast]=useState('');
  const momentQueue=useRef<string[]>([]),momentSeen=useRef<{gameId:string;len:number}|null>(null),momentBusy=useRef(false);
  const moonQueue=useRef<Array<2|3>>([]),moonEventCursor=useRef<{gameId:string;seen:number}|null>(null);
+ // The page board shows the pre-round board until the event reveal is dismissed.
+ const [shownBoard,setShownBoard]=useState<(EventCard|null)[]>([]),shownBoardRef=useRef<(EventCard|null)[]>([]);
+ const [eventReveal,setEventReveal]=useState<{round:number;moon?:number;before:(EventCard|null)[];after:(EventCard|null)[];event:EventCard}|null>(null);
+ const boardCursor=useRef<{gameId:string;key:string}|null>(null),revealing=useRef(false);
  const [effectTargetId,setEffectTargetId]=useState('');
  const [pickingEmerald,setPickingEmerald]=useState(false);
  const [choicePick,setChoicePick]=useState<{key:string;roomId:string}|null>(null);
@@ -305,6 +309,8 @@ function App() {
  useEffect(()=>{
   setQuickControls(false);setPickingEmerald(false);
   setSelectedSlot(null);setSelectedRoom(null);setSelectedModelId('');setDummy(false);setExitCardId('');
+  // Black Rose opens with the event reveal instead; its phase tab stays closed until the mage opens it.
+  if(phase==='BLACK_ROSE'){setOverlay(null);return;}
   // Phases with a task for the mage (lobby, setup, study, preparation, events...) open their window over the map.
   if(phase&&phase!=='ACTION'&&phase!=='EVOCATION'){setControlTab('phase');setQuickMode(false);setQuickControls(true);}
   if(!phase||phase==='LOBBY'||game?.sandbox)return;
@@ -335,6 +341,27 @@ function App() {
   const timer=window.setTimeout(()=>setMoonOverlay(moonQueue.current.shift()??null),2400);
   return()=>window.clearTimeout(timer);
  },[moonOverlay]);
+ useEffect(()=>{
+  if(!game)return;
+  const key=`${game.gameId}:${game.round}`;
+  const cursor=boardCursor.current;
+  if(!cursor||cursor.gameId!==game.gameId){
+   boardCursor.current={gameId:game.gameId,key};
+   shownBoardRef.current=game.eventBoard??[];setShownBoard(shownBoardRef.current);
+   return;
+  }
+  if(game.phase==='BLACK_ROSE'&&cursor.key!==key){
+   if(game.usedEvent){
+    cursor.key=key;revealing.current=true;
+    setEventReveal({round:game.round,moon:game.moon,before:shownBoardRef.current,after:game.eventBoard??[],event:game.usedEvent});
+   }
+   return;
+  }
+  if(!revealing.current){shownBoardRef.current=game.eventBoard??[];setShownBoard(shownBoardRef.current);}
+ },[game]);
+ const dismissReveal=useCallback((board:(EventCard|null)[])=>{
+  revealing.current=false;shownBoardRef.current=board;setShownBoard(board);setEventReveal(null);
+ },[]);
  const pendingChoiceKey=game?.pendingDecision?.kind==='CHOICE'?game.pendingDecision.key:'';
  useEffect(()=>{if(pendingChoiceKey)setQuickControls(false);},[pendingChoiceKey]);
  const myActivation=game?.activation?.playerId===playerId;
@@ -596,6 +623,7 @@ const renderPrepared=(key:Slot,i:number)=>{const c=me.prepared[key];if(!c)return
   </div>
   {moonOverlay!==null&&<div className="phase-overlay" role="dialog" aria-modal="true" aria-label={`Entering ${moonOverlay===2?'second':'third'} moon`} onClick={()=>setMoonOverlay(moonQueue.current.shift()??null)}><h1>Entering {moonOverlay===2?'second':'third'} moon</h1><small>Click to continue</small></div>}
   {moonOverlay===null&&overlay&&<div className="phase-overlay" role="status" onClick={()=>setOverlay(null)}><span>{phaseInfo[overlay][0]}</span><small>ROUND {game.round}</small><h1>{phaseInfo[overlay][1]}</h1><p>{phaseInfo[overlay][2]}</p><small>Click to continue</small></div>}
+  {moonOverlay===null&&!overlay&&eventReveal&&<EventReveal key={eventReveal.round} round={eventReveal.round} moon={eventReveal.moon} before={eventReveal.before} after={eventReveal.after} event={eventReveal.event} onDismiss={dismissReveal}/>}
   {toast&&!momentToast&&<div className="toast" role="status" onClick={dismissToasts}>{toast}</div>}
   {momentToast&&<div className="toast moment-toast" role="status" aria-live="polite" onClick={dismissToasts}>{momentToast}</div>}
   <CombatFeedback game={game} feedback={feedback}/>
@@ -609,7 +637,9 @@ const renderPrepared=(key:Slot,i:number)=>{const c=me.prepared[key];if(!c)return
     phase={<>
     {game.phase==='LOBBY'&&<LobbyPanel game={game} me={me} connected={connected} pending={pending} send={send}/>}
     {game.phase==='SETUP'&&<SetupPanel game={game} me={me} connected={connected} pending={pending} send={send}/>}
-    {game.phase==='BLACK_ROSE'&&<section className="phase-panel event-panel"><span className="eyebrow">Event revealed · Round {game.round}</span>{game.usedEvent&&<div className="event-panel-image"><EventImage event={game.usedEvent}/></div>}<h2>✺ {game.usedEvent?.name}{game.usedEvent?.crown&&<span className="event-crown" title="The last player becomes first"> ♛</span>}</h2><p>{game.usedEvent?.description}</p><div className="notice">{eventNotice(game.usedEvent)}</div><p className="hint">At the end of BR, discard excess active quests to meet your limit of {me.questLimit}; completed quests do not count. Study and its 2 grimoire draws wait until all mages meet their limits.</p>{game.blackRoseResolved?<fieldset disabled={!enabled||pending}><QuestLimitPanel key={`quests-${game.round}`} me={me} send={send}/></fieldset>:<><fieldset disabled={!enabled||pending}><RoseQuestDiscardPanel game={game} me={me} send={send}/></fieldset>{isHost?<button className="primary" disabled={!enabled||pending} onClick={continuePhase}>Receive quests & begin Study →</button>:<p className="waiting">Waiting for the creator to begin Study…</p>}</>}</section>}
+    {game.phase==='BLACK_ROSE'&&(game.blackRoseResolved
+     ?<section className="phase-panel event-panel"><span className="eyebrow">Event revealed · Round {game.round}</span>{game.usedEvent&&<div className="event-panel-image"><EventImage event={game.usedEvent}/></div>}<h2>✺ {game.usedEvent?.name}{game.usedEvent?.crown&&<span className="event-crown" title="The last player becomes first"> ♛</span>}</h2><p>{game.usedEvent?.description}</p><div className="notice">{eventNotice(game.usedEvent)}</div><p className="hint">At the end of BR, discard excess active quests to meet your limit of {me.questLimit}; completed quests do not count. Study and its 2 grimoire draws wait until all mages meet their limits.</p><fieldset disabled={!enabled||pending}><QuestLimitPanel key={`quests-${game.round}`} me={me} send={send}/></fieldset></section>
+     :<section className="phase-panel event-panel"><span className="eyebrow">Black Rose · Round {game.round}</span><fieldset disabled={!enabled||pending}><RoseQuestDiscardPanel game={game} me={me} send={send}/></fieldset>{isHost?<button className="primary" disabled={!enabled||pending} onClick={continuePhase}>Receive quests & begin Study →</button>:<p className="waiting">Waiting for the creator to begin Study…</p>}</section>)}
     {game.phase==='STUDY'&&<fieldset disabled={!enabled||pending}><StudyPanel key={`study-${game.round}`} game={game} me={me} send={send}/></fieldset>}
     {game.phase==='PREPARATION'&&<fieldset disabled={!enabled||pending}><PreparationPanel key={`prep-${game.round}`} me={me} send={send}/></fieldset>}
     {game.phase==='CLEANUP'&&<section className="phase-panel"><span className="eyebrow">The end of the round</span><h2>❖ The lodge settles</h2><p>Full rooms have rebuilt, awarded contribution points and returned their cubes once. They accept no more instability; their double specials are now ready. Endgame follows Cleanup when any mage or the BR reaches 30 VP; there is no round limit.</p>{isHost?<button className="primary" disabled={!enabled||pending} onClick={continuePhase}>Begin round {game.round+1} →</button>:<p className="waiting">Waiting for the creator to begin the next round…</p>}</section>}
@@ -629,7 +659,7 @@ const renderPrepared=(key:Slot,i:number)=>{const c=me.prepared[key];if(!c)return
       <EvocationSupply game={game}/>
      </>}
     quests={<QuestsPanel game={game} me={me} disabled={!enabled||pending} send={send}/>}
-    events={<EventBoard game={game}/>} 
+    events={<EventBoard board={shownBoard}/>} 
     mages={<MageRoster game={game} viewerId={me.id} actingPlayerId={actingPlayer?.id} onViewRetinue={viewRetinue}/>}
     />
     {spellTray}

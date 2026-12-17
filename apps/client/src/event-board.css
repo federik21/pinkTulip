@@ -11,3 +11,29 @@
 .card-image.event-image{aspect-ratio:293/442}
 .event-slot .event-image{width:min(100%,140px);align-self:center}
 .event-panel-image{float:right;width:min(34%,170px);margin:0 0 12px 16px}
+.event-reveal h1{font-size:clamp(34px,5vw,56px)}
+.event-reveal p{max-width:560px}
+.ev-board{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:min(92vw,600px)}
+.ev-cell{display:flex;align-items:center;justify-content:center;min-height:80px;min-width:0;border:1px dashed #6d555b;border-radius:6px;background:#110f15cc}
+.ev-cell .hint{font-size:11px}
+.ev-card{width:100%;position:relative}
+.ev-card .card-image{width:100%}
+.ev-shift{animation:ev-shift .9s ease-in-out both}
+.ev-exit{animation:ev-exit .9s ease-in both}
+.ev-push{animation:ev-push .8s ease-out both}
+.ev-land{animation:ev-land .6s ease-out both}
+.ev-stage{width:min(40vw,190px);margin:0 auto 14px;perspective:900px}
+.ev-stage.ev-hidden{visibility:hidden}
+.ev-flip-inner{position:relative;width:100%;aspect-ratio:293/442;transform-style:preserve-3d}
+.ev-flipping .ev-flip-inner{animation:ev-flip .9s ease-in-out both}
+.ev-face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:8px;overflow:hidden}
+.ev-face.ev-front .card-image{width:100%;height:100%;aspect-ratio:auto}
+.ev-face.ev-front .card-image img{height:100%;object-fit:cover}
+.ev-face.ev-back{transform:rotateY(180deg)}
+.ev-face.ev-back img{width:100%;height:100%;object-fit:cover;display:block}
+@keyframes ev-shift{from{transform:translateX(0)}to{transform:translateX(calc(100% + 10px))}}
+@keyframes ev-exit{from{transform:translateX(0);opacity:1}to{transform:translateX(calc(100% + 10px));opacity:0}}
+@keyframes ev-push{from{transform:translateX(var(--dx))}to{transform:translateX(0)}}
+@keyframes ev-land{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:scale(1)}}
+@keyframes ev-flip{from{transform:rotateY(180deg)}to{transform:rotateY(0)}}
+@media (prefers-reduced-motion:reduce){.ev-shift,.ev-exit,.ev-push,.ev-land,.ev-flipping .ev-flip-inner{animation-duration:.01s}}
