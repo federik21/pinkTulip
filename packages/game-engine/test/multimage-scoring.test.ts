@@ -39,6 +39,10 @@ describe('dense contribution ranks and tie reduction',()=>{
  it('retains the central room reward values and does not skip second rank behind tied leaders',()=>{
   expect(settleRoom({p1:4,p2:4,p3:2},true).g.players.map(p=>p.victoryPoints)).toEqual([5,5,3,0]);
  });
+ it('awards 1 VP to every room contributor ranked beyond the printed three places',()=>{
+  const {g}=settleRoom({p4:6,'black-rose':4,p2:2,p3:1},true);
+  expect(g.players.map(p=>p.victoryPoints)).toEqual([0,1,1,6]);expect(g.blackRose.victoryPoints).toBe(3);
+ });
  it('awards 1 VP to every mage-defeat contributor ranked beyond third',()=>{
   const g=defeat({p1:4,p2:3,p3:1},1);
   expect(g.players.map(p=>p.victoryPoints)).toEqual([4,2,1,0]);expect(g.blackRose.victoryPoints).toBe(1);

@@ -1,0 +1,34 @@
+/* 2.5D lodge: walls take their colour from the same state as the floor polygon. */
+.board-iso .hex{--wall-base:#27232e}
+.board-iso .hex[data-color]:not(.selected):not(.rebuilt){--wall-base:var(--room-fill)}
+.board-iso .hex.central{--wall-base:#44303c}
+.board-iso .hex.start-room{--wall-base:#28313d}
+.board-iso .hex.rebuilt{--wall-base:#32312b}
+.board-iso .hex.pick-chosen{--wall-base:#6a4a2a}
+
+.board-iso .iso-wall{stroke:#0b090e;stroke-width:.6;stroke-linejoin:round;transition:fill .2s}
+.board-iso .iso-wall-left{fill:color-mix(in srgb,var(--wall-base) 72%,#000)}
+.board-iso .iso-wall-right{fill:color-mix(in srgb,var(--wall-base) 46%,#000)}
+.board-iso .iso-bricks,.board-iso .iso-floor-art,.board-iso .iso-shadow,.board-iso .token-shadow{pointer-events:none}
+.board-iso .iso-bricks-left{fill:url(#iso-bricks-left)}
+.board-iso .iso-bricks-right{fill:url(#iso-bricks-right)}
+.board-iso .iso-shadow{fill:#000;opacity:.42}
+.board-iso .iso-floor-tiles{fill:url(#iso-flagstones)}
+.board-iso .iso-floor-light{fill:url(#iso-floor-light)}
+.board-iso .iso-rim{fill:none;stroke:#fff;stroke-opacity:.22;stroke-width:1;stroke-linejoin:round}
+.board-iso .start-room .iso-floor-tiles{opacity:.45}
+.board-iso .rebuilt .iso-floor-tiles{opacity:.6}
+.board-iso .central .iso-rim{stroke:#e9c27a;stroke-opacity:.45}
+.board-iso .token-shadow{fill:#000;opacity:.45}
+
+/* Polish: rooms rise slightly under the pointer and highlighted rooms glow along their rim. */
+.board-iso .room-lift{transition:translate .18s ease-out}
+.board-iso .hex:hover .room-lift,.board-iso .hex:focus-visible .room-lift{translate:0 -3px}
+.board-iso .hex:hover .iso-shadow,.board-iso .hex:focus-visible .iso-shadow{opacity:.55}
+.board-iso .hex.reachable .iso-rim{stroke:#ffd27a;stroke-opacity:.9;stroke-width:1.4;animation:iso-rim-glow 1.6s ease-in-out infinite}
+.board-iso .hex.selected .iso-rim{stroke:#f0d19a;stroke-opacity:.8}
+@keyframes iso-rim-glow{50%{stroke-opacity:.3}}
+@media (prefers-reduced-motion:reduce){
+ .board-iso .room-lift{transition:none}
+ .board-iso .hex.reachable .iso-rim{animation:none}
+}

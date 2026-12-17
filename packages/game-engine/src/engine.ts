@@ -3017,7 +3017,7 @@ function cleanup(s: GameState) {
   if(room.startingFor || room.scored || (!room.reconstructed && room.instability<room.instabilityLimit)) continue;
   room.reconstructed=true;
   s.log.push(`${room.name} is rebuilt; its upgraded room action is now unlocked.`);
-  for(const {playerId,rank,tied,points} of getContributionAwards(room.cubesByPlayer,room.rewards)) {
+  for(const {playerId,rank,tied,points} of getContributionAwards(room.cubesByPlayer,room.rewards,1)) {
   const name=awardVictoryPoints(s,playerId,points);
   s.log.push(`${name}: +${points} VP for ${room.name} (rank ${rank}${tied&&points>0?', tied −1 VP':''}).`);
   }

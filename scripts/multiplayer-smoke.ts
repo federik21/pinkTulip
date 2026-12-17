@@ -161,11 +161,11 @@ function checkCubes(s: GameState) {
 
 // Independent integration oracle: positive dense ranks, including neutral cubes,
 // with a one-point tie deduction only for nonzero prizes.
-function awards(counts: Record<string, number>, prizes: readonly number[]) {
+function awards(counts: Record<string, number>, prizes: readonly number[], beyondTable = 0) {
  const entries = Object.entries(counts).filter(([, count]) => count > 0);
  const ranks = [...new Set(entries.map(([, count]) => count))].sort((a, b) => b - a);
  return entries.map(([id, count]) => {
-  const prize = prizes[ranks.indexOf(count)] ?? 0;
+  const prize = prizes[ranks.indexOf(count)] ?? beyondTable;
   return { id, points: prize > 0 ? Math.max(1, prize - Number(entries.filter(([, n]) => n === count).length > 1)) : 0 };
  });
 }
@@ -191,7 +191,7 @@ function checkSettlement(before: GameState, after: GameState) {
   assert.equal(room.reconstructed, false, 'Full rooms remain ordinary until Cleanup');
   assert.equal(settled.reconstructed, true); assert.equal(settled.scored, true);
   if (room.instability === room.instabilityLimit) assert.deepEqual(settled.cubesByPlayer, room.cubesByPlayer, 'Historical contributions survive cube returns');
-  for (const { id, points } of awards(settled.cubesByPlayer, room.rewards)) scores[id] += points;
+  for (const { id, points } of awards(settled.cubesByPlayer, room.rewards, 1)) scores[id] += points;
  }
  assert.ok(after.board.rooms.every(room => !room.specialUsed));
  if (after.phase === 'GAME_OVER') {

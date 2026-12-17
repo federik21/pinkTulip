@@ -26,7 +26,8 @@ import { InfoPopup } from './InfoPopup';
 import { SoulTithePrompt } from './SoulTithePrompt';
 import { ChoicePrompt, isRoomChoice } from './ChoicePrompt';
 import { ActivationConfirmation, ReactiveSpellPrompt } from './ReactiveSpellPrompt';
-import { ModelEffectMarkers, RoomTrapTokens } from './ModelEffects';
+import { LodgeBoard, RoomInteraction } from './LodgeBoard';
+import { BoardView, PROJECTIONS } from './boardProjection';
 import { SandboxPanel } from './SandboxPanel';
 import { MAGE_SYMBOLS as emoji, MAGE_COLOR_NAMES, SPELL_TYPE_LABELS, SPELL_TARGET_LABELS, SPELL_TARGET_DESCRIPTIONS, cubeSegments, evocationNumber, mageStyle, ownerColor, ownerName, roomModelLayout, roomNameLines, roomStatus } from './presentation';
 import { LegalPage, SiteFooter } from './LegalPages';
@@ -59,16 +60,6 @@ const isSandboxAvailable=()=>{
  const host=location.hostname;
  return import.meta.env.DEV || host==='localhost' || host==='127.0.0.1' || host==='0.0.0.0' || host.endsWith('.local');
 };
-function roomEffectLines(text:string):string[] {
- const lines:string[]=[];
- let line='';
- for(const word of text.split(' ')) {
-  if(line&&`${line} ${word}`.length>18){lines.push(line);line=word;}
-  else line=line?`${line} ${word}`:word;
- }
- if(line)lines.push(line);
- return lines;
-}
 
 function eventNotice(event:EventCard|undefined|null) {
  if(!event)return 'Waiting for the event to resolve.';
@@ -241,6 +232,7 @@ function App() {
  const [alphaVersionOpen,setAlphaVersionOpen]=useState(false);
  const [alphaVersionMarkdown,setAlphaVersionMarkdown]=useState('');
  const [showRoomEffects,setShowRoomEffects]=useState(false);
+ const [boardView,setBoardView]=useState<BoardView>(()=>localStorage.getItem('boardView')==='flat'?'flat':'iso');
  const [historyRevision,setHistoryRevision]=useState(0);
  const [slowAi,setSlowAi]=useState(()=>localStorage.getItem('slowAi')==='1');
  const [playedCards,setPlayedCards]=useState<Array<{key:string;entry:TurnRecapCard}>>([]);
@@ -363,6 +355,7 @@ function App() {
  useEffect(()=>{setRoomInfoShown(true);const t=window.setTimeout(()=>setRoomInfoShown(false),3000);return()=>window.clearTimeout(t);},[selectedRoom,roomInfoKey]);
  const dismissToasts=()=>{setToast('');setMomentToast('');momentQueue.current=[];momentBusy.current=false;};
  // Tell the server our AI pacing preferences (per room; last writer wins).
+ useEffect(()=>{localStorage.setItem('boardView',boardView);},[boardView]);
  useEffect(()=>{localStorage.setItem('slowAi',slowAi?'1':'0');if(playerId&&wsRef.current?.readyState===WebSocket.OPEN)wsRef.current.send(JSON.stringify({type:'SET_AI_SPEED',slow:slowAi}));},[slowAi,playerId]);
  // Moments of another mage's turn: queue new log lines, show one toast at a time.
  const logLen=game?.log.length,gameKey=game?.gameId;
@@ -495,6 +488,29 @@ function App() {
   :emeraldPicking&&emeraldCtx
   ?{prompt:'Choose the target room for this room effect.',rooms:new Set(emeraldCtx.effectTargets.map(r=>r.id)),chosen:effectTargetId||emeraldCtx.currentRoom?.id||'',cancelLabel:'Cancel',select:(id:string)=>setEffectTargetId(id===emeraldCtx.currentRoom?.id?'':id)}
   :null;
+ // Game rules decide what each room offers this viewer; LodgeBoard only draws the result.
+ const roomInteraction=(r:Room):RoomInteraction=>{
+  const h=r.tiles[0];
+  const evocationReachable=!!movingEvocation&&(game.evocationActivation?.movesRemaining??0)>0&&hexDistance(h,movingEvocation.position)===1&&!r.startingFor;
+  const mageReachable=myTurn&&(!!active?.exploring||readyExitCard&&turnActionsRemaining>0&&!active?.physicalAction)&&hexDistance(h,me.wizard.position)===1&&!r.startingFor;
+  // A Forge move names the exact adjacent tile, which matters for rooms of several hexes.
+  const forgeMoving=myTurn&&active?.forge?.steps[active.forge.index]==='move';
+  const forgeTile=forgeMoving&&!r.startingFor?r.tiles.find(tile=>hexDistance(tile,me.wizard.position)===1):undefined;
+  const reachable=active?.forge?!!forgeTile:evocationReachable||mageReachable;
+  const targetable=!mapPick&&myTurn&&turnActionsRemaining>0&&!!spell&&canTarget(r);
+  const pickable=!!mapPick&&mapPick.rooms.has(r.id);
+  const choose=()=>{
+  if(pending)return;
+  setRoomInfoKey(n=>n+1);
+  if(mapPick){if(pickable)mapPick.select(r.id);return;}
+  if(myTurn&&active?.forge){if(forgeTile)send({type:'FORGE_MOVE',playerId:me.id,destination:forgeTile});else{setSelectedRoom(r.id);setSelectedModelId('');}return;}
+  if(evocationReachable)send({type:'EVOCATION_STEP',playerId:me.id,destination:h});
+  else if(mageReachable&&exitCardId&&!active?.exploring){send({type:'DISCARD_EXIT',playerId:me.id,cardId:exitCardId,destination:h});setExitCardId('');}
+  else if(reachable)send({type:'EXPLORE_STEP',playerId:me.id,destination:h});
+  else {setSelectedRoom(r.id);setSelectedModelId('');}
+  };
+  return {highlighted:reachable||targetable||pickable,chosen:pickable&&mapPick?.chosen===r.id,activate:choose};
+ };
  const beginRoomPick=()=>{setEffectTargetId('');setSelectedSlot(null);setSelectedRoom(null);setPickingEmerald(true);if(quickControls)closeQuickControls();};
  const confirmMapPick=()=>{
   if(pending||!mapPick?.chosen)return;
@@ -602,7 +618,7 @@ const renderPrepared=(key:Slot,i:number)=>{const c=me.prepared[key];if(!c)return
     {game.phase==='ACTION'&&<>{!panelOwnsGrid&&<div className="control-waiting"><h2>{phaseInfo[game.phase][0]} {phaseInfo[game.phase][1]}</h2><p>{game.evocationActivation?'An evocation is active. Open Evocations to continue.':`${game.players.find(p=>p.id===game.currentPlayerId)?.name??'Another mage'} is acting.`}</p></div>}{panelOwnsGrid?null:castControls}</>}
     <ActiveSpellsPanel game={game} viewerId={me.id} send={send} disabled={!enabled||pending}/>
     {sandbox&&<SandboxPanel game={game} me={me} pending={pending} send={send} setSelectedSlot={setSelectedSlot}/>}
-    <div className="map-controls" role="group" aria-label="Map controls"><span className="eyebrow">Map</span><div className="board-tools"><ZoomControls zoom={boardZoom.zoom} onZoomIn={boardZoom.zoomIn} onZoomOut={boardZoom.zoomOut} onReset={boardZoom.resetZoom}/><label className="board-effect-switch"><input type="checkbox" checked={showRoomEffects} onChange={event=>setShowRoomEffects(event.target.checked)}/> Effects</label>{canSave&&!sandbox&&game.phase!=='LOBBY'&&game.phase!=='GAME_OVER'&&<button type="button" className="info-button" onClick={()=>wsRef.current?.send(JSON.stringify({type:'SAVE_SESSION'}))}>Save</button>}<button type="button" className="info-button" aria-pressed={slowAi} title="Pace AI turns so each move is shown as a toast" onClick={()=>setSlowAi(v=>!v)}>Slow AI: {slowAi?'on':'off'}</button><button type="button" className="info-button" aria-label="Lodge information" onClick={()=>setInfoPopup('lodge')}>ⓘ Info</button></div></div>
+    <div className="map-controls" role="group" aria-label="Map controls"><span className="eyebrow">Map</span><div className="board-tools"><ZoomControls zoom={boardZoom.zoom} onZoomIn={boardZoom.zoomIn} onZoomOut={boardZoom.zoomOut} onReset={boardZoom.resetZoom}/><label className="board-effect-switch"><input type="checkbox" checked={showRoomEffects} onChange={event=>setShowRoomEffects(event.target.checked)}/> Effects</label><button type="button" className="info-button" aria-pressed={boardView==='iso'} title="Switch between the 2.5D and flat map" onClick={()=>setBoardView(v=>v==='iso'?'flat':'iso')}>View: {boardView==='iso'?'2.5D':'Flat'}</button>{canSave&&!sandbox&&game.phase!=='LOBBY'&&game.phase!=='GAME_OVER'&&<button type="button" className="info-button" onClick={()=>wsRef.current?.send(JSON.stringify({type:'SAVE_SESSION'}))}>Save</button>}<button type="button" className="info-button" aria-pressed={slowAi} title="Pace AI turns so each move is shown as a toast" onClick={()=>setSlowAi(v=>!v)}>Slow AI: {slowAi?'on':'off'}</button><button type="button" className="info-button" aria-label="Lodge information" onClick={()=>setInfoPopup('lodge')}>ⓘ Info</button></div></div>
     <SiteFooter/>
     </>}
      evocations={<>
@@ -622,46 +638,7 @@ const renderPrepared=(key:Slot,i:number)=>{const c=me.prepared[key];if(!c)return
     <section className="board-panel board-background">
       {game.phase!=='LOBBY'&&<MageHud game={game} players={mapPlayerOrder} actingPlayerId={actingPlayer?.id} onDetails={()=>openQuickControls('mages')}/>}
       {playedCards[0]&&<aside className="map-played-card" role="status" aria-label={`Card played by ${ownerName(game,playedCards[0].entry.ownerId)}`}><span className="eyebrow">Played by {ownerName(game,playedCards[0].entry.ownerId)}</span><SpellCard card={playedCards[0].entry.card} half side={playedCards[0].entry.side??'LIGHT'} label={playedCards[0].entry.role==='TRIGGERED'?'Revealed card':'Card played'} disabled/></aside>}
-      <div className="board-viewport" ref={boardZoom.setViewport} style={boardZoom.viewportStyle} tabIndex={0} role="region" aria-label="Scrollable lodge board"><svg className="board" style={boardZoom.boardStyle} viewBox="-210 -165 420 330" role="group" aria-label="Hexagonal lodge board">{game.board.rooms.map(r=>{
-      const h=r.tiles[0],x=(h.q+h.r/2)*62,y=h.r*54;
-      const occupants=game.players.filter(p=>r.tiles.some(tile=>hexKey(p.wizard.position)===hexKey(tile)));
-      const summons=game.evocations.filter(e=>r.tiles.some(tile=>hexKey(e.position)===hexKey(tile)));
-      const modelLayout=roomModelLayout(occupants.length+summons.length);
-      const contributions=Object.entries(r.cubesByPlayer).filter(([,n])=>n>0);
-      const segments=cubeSegments(r.cubesByPlayer,r.instability,r.instabilityLimit);
-      const evocationReachable=!!movingEvocation&&(game.evocationActivation?.movesRemaining??0)>0&&hexDistance(h,movingEvocation.position)===1&&!r.startingFor;
-      const mageReachable=myTurn&&(!!active?.exploring||readyExitCard&&turnActionsRemaining>0&&!active?.physicalAction)&&hexDistance(h,me.wizard.position)===1&&!r.startingFor;
-      // A Forge move names the exact adjacent tile, which matters for rooms of several hexes.
-      const forgeMoving=myTurn&&active?.forge?.steps[active.forge.index]==='move';
-      const forgeTile=forgeMoving&&!r.startingFor?r.tiles.find(tile=>hexDistance(tile,me.wizard.position)===1):undefined;
-      const reachable=active?.forge?!!forgeTile:evocationReachable||mageReachable;
-      const targetable=!mapPick&&myTurn&&turnActionsRemaining>0&&!!spell&&canTarget(r);
-      const pickable=!!mapPick&&mapPick.rooms.has(r.id);
-      const choose=()=>{
-      if(pending)return;
-      setRoomInfoKey(n=>n+1);
-      if(mapPick){if(pickable)mapPick.select(r.id);return;}
-      if(myTurn&&active?.forge){if(forgeTile)send({type:'FORGE_MOVE',playerId:me.id,destination:forgeTile});else{setSelectedRoom(r.id);setSelectedModelId('');}return;}
-      if(evocationReachable)send({type:'EVOCATION_STEP',playerId:me.id,destination:h});
-      else if(mageReachable&&exitCardId&&!active?.exploring){send({type:'DISCARD_EXIT',playerId:me.id,cardId:exitCardId,destination:h});setExitCardId('');}
-      else if(reachable)send({type:'EXPLORE_STEP',playerId:me.id,destination:h});
-      else {setSelectedRoom(r.id);setSelectedModelId('');}
-      };
-      return <g key={r.id} data-room-id={r.id} data-color={r.color??undefined} transform={`translate(${x},${y})`} className={`hex ${occupants.some(p=>p.id===actingPlayer?.id)?'acting-room':''} ${r.reconstructed?'rebuilt':''} ${r.startingFor?'start-room':''} ${r.id==='room-0,0'?'central':''} ${selectedRoom===r.id?'selected':''} ${reachable||targetable||pickable?'reachable':''} ${pickable&&mapPick?.chosen===r.id?'pick-chosen':''}`} role="button" tabIndex={0} aria-label={`${r.name}, ${r.startingFor?'protected starting room':roomStatus(r)}${!r.reconstructed?contributions.map(([id,n])=>`, ${ownerName(game,id)}: ${n} cubes`).join(''):''}${occupants.map(p=>`, ${p.name}`).join('')}${summons.map(e=>`, ${e.name} #${evocationNumber(game,e)} of ${ownerName(game,e.assignedTo??e.playerId)}`).join('')}`} onClick={choose} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose();}}}>
-      <title>{r.name}{r.color?` · ${r.color}`:''} · {getRoomEffect(r)?ROOM_EFFECT_LABELS[getRoomEffect(r)!]:'Protected starting room'}{r.reconstructed?` · Rebuilt · ${roomStatus(r)}`:` · Rewards ${r.rewards.join('/')} VP`}</title><polygon points="0,-33 29,-16 29,16 0,33 -29,16 -29,-16"/>
-          <FeedbackPulse feedback={feedback} kind="ROOM" targetId={r.id} svg/>
-          <RoomTrapTokens game={game} viewerId={me.id} roomId={r.id}/>
-      <text className={`room-name${showRoomEffects?' room-effect-name':''}`} aria-hidden="true">{(showRoomEffects?roomEffectLines(getRoomEffect(r)?ROOM_EFFECT_LABELS[getRoomEffect(r)!]:'Protected starting room'):roomNameLines(r.name)).map((line,i)=><tspan x={0} y={(showRoomEffects?-27:-21)+i*(showRoomEffects?5:7)} key={i}>{line}{i===0?' ':''}</tspan>)}</text>
-          {occupants.length?occupants.map((p,i)=>{const token=modelLayout(i),radius=token.radius*1.12;return <g key={p.id} transform={`translate(${token.x},${token.y})`}><FeedbackPulse feedback={feedback} kind="MAGE" targetId={p.id} svg/><g className={p.id===actingPlayer?.id?'acting-mage-token':''} data-mage-id={p.id} style={mageStyle(p.id)}><title>{p.name} · {MAGE_COLOR_NAMES[p.id]}</title><circle className="mage-token-disc" r={radius}/><text className="occupants" style={{fontSize:radius*1.8}} y={radius*.6}>{emoji[p.id]}</text></g><ModelEffectMarkers game={game} viewerId={me.id} modelId={p.id} radius={radius}/></g>;}):!summons.length&&<text className="empty-room-icon" y={0}>{r.startingFor?'⌂':r.reconstructed?'❖':r.id==='room-0,0'?'✺':'·'}</text>}
-          {summons.length>0&&<g className="evocation-markers">{summons.map((e,i)=>{const token=modelLayout(occupants.length+i);const big=e.kind==='COLOSSUS',tr=big?token.radius*1.35:token.radius,nightmare=e.archetype==='NIGHTMARE',colorOwner=nightmare?e.assignedTo??e.playerId:e.playerId;return <g className={`evocation-marker${big?' big-evocation':''}${nightmare?' nightmare-marker':''}`} data-evocation-id={e.id} data-owner-id={colorOwner} style={mageStyle(colorOwner)} transform={`translate(${token.x},${token.y})`} key={e.id}><title>{ownerName(game,colorOwner)} · {e.name} #{evocationNumber(game,e)}</title><FeedbackPulse feedback={feedback} kind="EVOCATION" targetId={e.id} svg/>{nightmare?<path className="nightmare-crescent" d="M 0 -5 A 5 5 0 1 0 0 5 A 3 5 0 1 1 0 -5 Z" transform={`rotate(${((e.slot??1)-1)*90}) scale(${tr/5})`}/>:<circle className="mage-token-disc evocation-token-disc" r={tr}/>}<text aria-hidden="true" style={{fontSize:tr*1.2}} y={tr*.4}>{evocationIcon(e)}</text><ModelEffectMarkers game={game} viewerId={me.id} modelId={e.id} radius={tr}/></g>;})}</g>}
-      {r.startingFor?<text className="start-label" y={17}>START</text>:r.reconstructed?<g className={`rebuilt-badge ${r.specialUsed?'used':'ready'}`}><rect x={-18} y={10} width={36} height={12} rx={3}/><text y={18.5}>{roomStatus(r)}</text></g>:<g className="capacity-badge">
-      <rect className="capacity-background" x={-18} y={10} width={36} height={12} rx={3}/>
-      {segments.length?segments.map(segment=><rect className="capacity-fill" data-owner-id={segment.id} data-cubes={segment.count} key={segment.id} x={-17+34*segment.start} y={11} width={34*segment.fraction} height={10} style={{fill:ownerColor(segment.id)}}/>):<rect className="capacity-fill" x={-17} y={11} width={0} height={10}/>}
-      <text className="cube-count" y={18.5}>◆ {r.instability}/{r.instabilityLimit}</text>
-      </g>}
-      {!r.startingFor&&!r.reconstructed&&contributions.map(([id,n],i)=><g className="cube-owner" transform={`translate(${(i-(contributions.length-1)/2)*5},26)`} key={id}><title>{ownerName(game,id)}: {n} cubes</title><circle r={2.5} fill={ownerColor(id)}/><text y={1.3}>{n}</text></g>)}
-      </g>;
-     })}</svg></div>
+      <div className="board-viewport" ref={boardZoom.setViewport} style={boardZoom.viewportStyle} tabIndex={0} role="region" aria-label="Scrollable lodge board"><LodgeBoard game={game} viewerId={me.id} actingPlayerId={actingPlayer?.id} selectedRoomId={selectedRoom} showRoomEffects={showRoomEffects} feedback={feedback} projection={PROJECTIONS[boardView]} style={boardZoom.boardStyle} interaction={roomInteraction}/></div>
     {room&&(()=>{const detail=<div className={`room-detail${quickMode&&spell&&!quickControls?' quick-target':''}`}><div className={`room-info${roomInfoShown?'':' is-hidden'}`}><strong>{room.name} {room.reconstructed?'· Rebuilt':''}</strong><span>{room.startingFor?'Protected starting room · Exit only; no voluntary reentry':room.reconstructed?`Rebuilt · ${roomStatus(room)} · no further cube placement`:`${room.color??'Central'} · ${room.instability}/${room.instabilityLimit} instability · Rewards ${room.rewards.join(' / ')} VP${room.instability>=room.instabilityLimit?' · Full: locked to new cubes; rebuilds at Cleanup, then unlocks its rebuilt effect.':''}`}</span>
     {getRoomEffect(room)&&<span>{room.reconstructed?'Rebuilt effect':'Standard effect'}: {ROOM_EFFECT_LABELS[getRoomEffect(room)!]}{room.reconstructed?` · ${room.specialUsed?'Used this Action phase':'Ready · once per Action phase'}`:''}</span>}
     {!room.reconstructed&&<div className="contributions">{Object.entries(room.cubesByPlayer).filter(([,n])=>n>0).map(([id,n])=><span style={mageStyle(id)} key={id}>{emoji[id]??'✺'} {ownerName(game,id)}: {n}</span>)}</div>}</div>
@@ -675,7 +652,7 @@ const renderPrepared=(key:Slot,i:number)=>{const c=me.prepared[key];if(!c)return
    </div>
   <ChronicleDrawer open={chronicleOpen} entries={game.log} players={game.players} onClose={()=>setChronicleOpen(false)} downloading={downloadingLog} onDownload={()=>{setDownloadingLog(true);wsRef.current?.send(JSON.stringify({type:'REQUEST_EXTENDED_LOG'}));}}/>
   {infoPopup==='reference'&&<InfoPopup id="quick-reference" title="Quick reference" onClose={()=>setInfoPopup(null)}><QuickReference game={game} me={me}/></InfoPopup>}
-  {infoPopup==='lodge'&&<InfoPopup id="lodge-info" title="Lodge information" onClose={()=>setInfoPopup(null)}><p className="board-help">Select a chamber to inspect it or confirm a spell target. Scroll the board on smaller screens. Protected starting cells allow exits only. Segmented badges show instability / capacity by mage color; light gray is BR. Full rooms rebuild at Cleanup. Rebuilt rooms show READY / USED and use their listed rebuilt effect instead of their standard effect. Numbered circles are owner-colored evocations. Target models show shield, trap and ✧ ongoing-effect icons. Your hidden bindings are visible only to you; ongoing effects are public. Repeated effects show counts on mage and evocation cards.</p><div className="room-legend">{ROOM_COLORS.map(color=><span data-color={color} key={color}><i/>{color} · {game.board.rooms.filter(room=>room.color===color).length}</span>)}</div><div className="mage-legend" aria-label="Mage colors">{game.players.map(p=><span style={mageStyle(p.id)} data-player-id={p.id} key={p.id}><i aria-hidden="true"/>{emoji[p.id]} {p.name} · {MAGE_COLOR_NAMES[p.id]}</span>)}<span className="neutral-owner"><i aria-hidden="true"/>✺ BR · neutral</span></div><dl className="room-effect-reference">{ROOM_COLORS.map(color=><React.Fragment key={color}><dt>{color}</dt><dd>{ROOM_EFFECT_LABELS[game.board.rooms.find(room=>room.color===color)?.effect??'BR_STANDARD']}</dd></React.Fragment>)}</dl><p>The BR room costs 3 cards to draw a Forgotten spell and places a neutral cube. A full room rebuilds at Cleanup and then uses its distinct rebuilt effect once per Action phase.</p></InfoPopup>}
+  {infoPopup==='lodge'&&<InfoPopup id="lodge-info" title="Lodge information" onClose={()=>setInfoPopup(null)}><p className="board-help">Select a chamber to inspect it or confirm a spell target. Scroll the board on smaller screens. Use View in the map controls to switch between the 2.5D and flat map. Protected starting cells allow exits only. Segmented badges show instability / capacity by mage color; light gray is BR. Full rooms rebuild at Cleanup. Rebuilt rooms show READY / USED and use their listed rebuilt effect instead of their standard effect. Numbered circles are owner-colored evocations. Target models show shield, trap and ✧ ongoing-effect icons. Your hidden bindings are visible only to you; ongoing effects are public. Repeated effects show counts on mage and evocation cards.</p><div className="room-legend">{ROOM_COLORS.map(color=><span data-color={color} key={color}><i/>{color} · {game.board.rooms.filter(room=>room.color===color).length}</span>)}</div><div className="mage-legend" aria-label="Mage colors">{game.players.map(p=><span style={mageStyle(p.id)} data-player-id={p.id} key={p.id}><i aria-hidden="true"/>{emoji[p.id]} {p.name} · {MAGE_COLOR_NAMES[p.id]}</span>)}<span className="neutral-owner"><i aria-hidden="true"/>✺ BR · neutral</span></div><dl className="room-effect-reference">{ROOM_COLORS.map(color=><React.Fragment key={color}><dt>{color}</dt><dd>{ROOM_EFFECT_LABELS[game.board.rooms.find(room=>room.color===color)?.effect??'BR_STANDARD']}</dd></React.Fragment>)}</dl><p>The BR room costs 3 cards to draw a Forgotten spell and places a neutral cube. A full room rebuilds at Cleanup and then uses its distinct rebuilt effect once per Action phase.</p></InfoPopup>}
   </main>
   <QuickAccess selected={controlTab} expanded={quickControls} chronicleOpen={chronicleOpen} phaseIcon={phaseInfo[game.phase][0]} phaseDue={game.phase!=='ACTION'&&game.phase!=='EVOCATION'} readyQuests={[me.quest,...me.additionalQuests].filter(quest=>quest?.completed&&!quest.claimed).length} questIds={[me.quest,...me.additionalQuests].flatMap(quest=>quest?[quest.id]:[])} evocationDue={evocationDue} onSelect={toggleQuickControls} onChronicle={()=>setChronicleOpen(true)}/>
  </div>;
